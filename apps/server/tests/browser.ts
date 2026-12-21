@@ -44,7 +44,16 @@ test("Town UI, one-key setup, Pause, board delivery and direct messages", async 
   loop.start();
   const browser = await chromium.launch({
     channel: process.env.CHROME_CHANNEL || "chrome",
-    args: ["--enable-unsafe-swiftshader"],
+    // GPU-less Linux runners: route WebGL through ANGLE on SwiftShader so headless
+    // Chrome keeps producing frames (clicks and screenshots wait for one).
+    args: process.env.CI
+      ? [
+          "--enable-unsafe-swiftshader",
+          "--use-gl=angle",
+          "--use-angle=swiftshader",
+          "--ignore-gpu-blocklist",
+        ]
+      : ["--enable-unsafe-swiftshader"],
   });
   try {
     const page = await browser.newPage({
