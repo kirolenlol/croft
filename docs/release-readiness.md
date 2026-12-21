@@ -10,7 +10,7 @@ Status of each gate in [release.md](release.md). **Pass** means verified with th
 | Typecheck, lint | Pass | `pnpm typecheck`, `pnpm lint` |
 | Production build | Pass | `pnpm build` (one chunk-size warning, no errors) |
 | Tests | Pass | `pnpm test`: 115 tests. One local Windows run had three test files fail to load. That did not repeat in the next three runs and matches the known Windows SQLite file-handle behaviour noted in `tests/run.ts`. |
-| Chrome UI test | Fixed | `pnpm test:ui` failed about one run in four because it filled the Model ID field before the provider switched it from a select to an input. The test now waits for the input (6/6 passes afterwards). |
+| Chrome UI test | Fixed | `pnpm test:ui` failed about one run in four because it filled the Model ID field before the provider switched it from a select to an input. The test now waits for the input (6/6 local passes). On GPU-less Linux CI the 3D town redrew every frame in software and starved the page. The town now honours the system "reduce motion" setting (on-demand redraws about five times a second), and CI runs the test with it on, ANGLE SwiftShader WebGL and a longer step timeout. Passes on GitHub Actions at commit 0de9cf9. |
 | Production dependency audit | Pass | `pnpm audit --prod --audit-level high` and the full `pnpm audit --audit-level high` report no known vulnerabilities |
 | Node version | Fixed | `package.json` engines and README said Node 20.19, while release.md and CI use 22. All now say Node 22.13+. Node 20 is end-of-life. |
 
@@ -18,14 +18,14 @@ Status of each gate in [release.md](release.md). **Pass** means verified with th
 
 | Gate | Status | Evidence |
 |---|---|---|
-| Valid and broken projects | Open (CI) | CI now runs two valid projects (exit 0) and six broken ones that must exit exactly 1: no landmark, script removes the landmark, missing index.html, invalid JSON, endless loop and an uncaught runtime error. Docker is not installed on the release machine, so this needs a CI run. |
-| Runtime errors detected | Fixed, unverified | `sandbox/check.mjs` only saw console errors if Chromium logged them. It now enables stderr logging, matches any `Uncaught …Error/Exception`, and treats a page that never settles as a failed project rather than "sandbox unavailable". Confirm with the first CI run. |
+| Valid and broken projects | Pass | GitHub Actions at 0de9cf9: two valid projects exit 0; no landmark, script removes the landmark, missing index.html, invalid JSON, endless loop and uncaught runtime error each exit exactly 1, with the reason printed. |
+| Sandbox hang | Fixed | With the app's isolation flags, Chromium never loaded any page: on a read-only root its threads exceeded `--pids-limit=128`, so **every** website check timed out in production too. The limit is now 512 in `sandbox.ts` and CI; all other flags are unchanged. `check.mjs` now detects uncaught runtime errors (verified above) and reports why a page failed. |
 
 ## 3. Installers
 
 | Gate | Status | Evidence |
 |---|---|---|
-| Windows and macOS on clean machines | Open (CI + manual) | `installers.yml` now copies the source to a path with a space, installs with Node 22.13.0, checks the shortcut or launcher, starts the app, polls `/` and `/api/state`, checks that a second install is refused, and cleans up. GitHub runners have Node and Homebrew preinstalled, so one manual check on a clean VM per OS is still required. |
+| Windows and macOS on clean machines | CI pass, manual open | `installers.yml` now copies the source to a path with a space, installs with Node 22.13.0, checks the shortcut or launcher, starts the app, polls `/` and `/api/state`, checks that a second install is refused, and cleans up. Both jobs pass on GitHub Actions at 0de9cf9. GitHub runners have Node and Homebrew preinstalled, so one manual check on a clean VM per OS is still required. |
 | Installer defects | Fixed | Both installers now check for Node 22.13+ and pnpm 10, remove a partial install when a step fails (previously every retry was refused), and put the user's own Node (nvm, volta) ahead of Homebrew on macOS. `Install.command` is now executable. Uninstall steps are added to release.md. |
 
 ## 4. Backup and recovery
@@ -55,11 +55,11 @@ All of these are **Open**. The automated tests simulate every external service.
 |---|---|---|
 | Credentials and repository contents | Pass | All tracked files scanned for keys, tokens and personal data. Only intentionally fake test values were found. Images contain only demo UI. Runtime data lives in CROFT_HOME outside the repo, and `.gitignore` now also covers in-repo workspace, backup and Playwright output. |
 | Reporting contact | Open | `SECURITY.md` has no named contact. Enable GitHub private vulnerability reporting on the real repository, or add a contact. |
-| Commit author | Open | Commits use a local placeholder email. Set your GitHub noreply address and rewrite the author before the first push. |
+| Commit author | Pass | All commits use the GitHub noreply address of the repository owner. |
 | Release notes | Draft | See below. |
 | Independent security review | Open | The automated reviews during development were not independent. Required before enabling unattended real-world actions. |
 | Long-duration test | Open | Several days with intermittent connectivity and restarts. |
-| Publish under MIT, verify CI | Open | Only after every gate above passes. Choose the GitHub owner and repository. |
+| Publish under MIT, verify CI | Open | The private repository kirolenlol/croft exists and both workflows pass at 0de9cf9. Make it public only after every gate above passes. |
 
 ## Draft release notes · Croft v0.1.0 (local preview)
 
