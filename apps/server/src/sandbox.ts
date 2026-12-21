@@ -20,7 +20,8 @@ export function smoke(files: Record<string, string>, signal: AbortSignal) {
       "--user=10001",
       "--memory=512m",
       "--cpus=1",
-      "--pids-limit=128",
+      // Chromium threads count toward this limit; 128 starved it on a read-only root.
+      "--pids-limit=512",
       "--tmpfs=/tmp:rw,noexec,nosuid,size=96m",
       "croft-check:local",
     ],
