@@ -18,6 +18,12 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm test:ui
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ui-failure
+          path: test-results/
+          if-no-files-found: ignore
       - run: docker build -t croft-check:local sandbox
       - name: Docker website check (valid and broken projects)
         # check.mjs exit codes, as interpreted by apps/server/src/sandbox.ts:

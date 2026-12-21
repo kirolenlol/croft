@@ -51,7 +51,10 @@ test("Town UI, one-key setup, Pause, board delivery and direct messages", async 
       viewport: { width: 1440, height: 920 },
     });
     const errors: string[] = [];
-    page.on("pageerror", (err) => errors.push(err.message));
+    page.on("pageerror", (err) => {
+      errors.push(err.message);
+      console.error("pageerror:", err.message);
+    });
     page.setDefaultTimeout(15000);
     const click = (title: string) =>
       page.getByTitle(title, { exact: true }).click();
@@ -298,6 +301,19 @@ test("Town UI, one-key setup, Pause, board delivery and direct messages", async 
       .getByText("script.js", { exact: true })
       .waitFor();
     assert.deepEqual(errors, []);
+  } catch (error) {
+    // Diagnostics for CI, where the browser cannot be watched.
+    const page = browser.contexts()[0]?.pages()[0];
+    if (page && !page.isClosed()) {
+      const text = await page
+        .evaluate(() => document.body.innerText)
+        .catch(() => "");
+      console.error("Visible text:", text.slice(0, 1500));
+      await page
+        .screenshot({ path: "test-results/ui-failure.png", fullPage: true })
+        .catch(() => {});
+    }
+    throw error;
   } finally {
     await browser.close();
   }

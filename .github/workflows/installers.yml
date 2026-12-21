@@ -31,7 +31,8 @@ jobs:
         with:
           # Documented minimum (docs/release.md: Node 22.13+).
           node-version: 22.13.0
-          cache: pnpm
+          # No dependency cache: installers must work like a fresh machine, and
+          # cleanup deletes the pnpm store the cache step would try to save.
 
       # ---------- Windows ----------
       - name: Install (Windows)
