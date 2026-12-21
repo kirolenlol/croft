@@ -309,9 +309,25 @@ test("Town UI, one-key setup, Pause, board delivery and direct messages", async 
         .evaluate(() => document.body.innerText)
         .catch(() => "");
       console.error("Visible text:", text.slice(0, 1500));
+      console.error(
+        "Titles:",
+        await page
+          .evaluate(() =>
+            JSON.stringify({
+              url: location.href,
+              titles: [...document.querySelectorAll("[title]")].map((e) =>
+                e.getAttribute("title"),
+              ),
+              controls:
+                document.querySelector(".mapControls")?.outerHTML.slice(0, 800) ??
+                "missing",
+            }),
+          )
+          .catch((e: Error) => e.message),
+      );
       await page
-        .screenshot({ path: "test-results/ui-failure.png", fullPage: true })
-        .catch(() => {});
+        .screenshot({ path: "test-results/ui-failure.png" })
+        .catch((e: Error) => console.error("Screenshot failed:", e.message));
     }
     throw error;
   } finally {
