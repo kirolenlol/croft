@@ -54,7 +54,7 @@ All of these are **Open**. The automated tests simulate every external service.
 | Gate | Status | Evidence |
 |---|---|---|
 | Credentials and repository contents | Pass | All tracked files scanned for keys, tokens and personal data. Only intentionally fake test values were found. Images contain only demo UI. Runtime data lives in CROFT_HOME outside the repo, and `.gitignore` now also covers in-repo workspace, backup and Playwright output. |
-| Reporting contact | Open | `SECURITY.md` has no named contact. Enable GitHub private vulnerability reporting on the real repository, or add a contact. |
+| Reporting contact | Ready at publish | `SECURITY.md` now directs reports to GitHub private vulnerability reporting on kirolenlol/croft. GitHub only offers it on public repositories (the API returns 404 while croft is private), so release.md makes enabling it the first step after publishing. |
 | Commit author | Pass | All commits use the GitHub noreply address of the repository owner. |
 | Release notes | Draft | See below. |
 | Independent security review | Open | The automated reviews during development were not independent. Required before enabling unattended real-world actions. |

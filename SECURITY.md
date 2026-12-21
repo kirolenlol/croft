@@ -4,7 +4,7 @@ Croft is a single-user local application. Keep it on a trusted computer. Do not 
 
 ## Reporting
 
-Report vulnerabilities privately through the repository’s Security tab if available. Otherwise contact the maintainer privately or open an issue requesting a private contact without exploit details. Include the version, operating system, sanitized reproduction steps and observed effect. Never send real credentials, prompts, database files or generated workspaces.
+Report vulnerabilities privately with GitHub’s private vulnerability reporting: open the repository’s **Security** tab and choose **Report a vulnerability** (https://github.com/kirolenlol/croft/security/advisories/new). Do not open a public issue with exploit details. Include the version, operating system, sanitized reproduction steps and observed effect. Never send real credentials, prompts, database files or generated workspaces.
 
 Keep Croft’s private Codex, Copilot and Qwen profiles and OAuth callback URLs out of reports. Use Settings → Subscription → Sign out to disconnect the Croft session.
 
