@@ -25,6 +25,24 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
       - run: docker build -t croft-check:local sandbox
+      - name: Diagnose sandbox flags (temporary)
+        continue-on-error: true
+        run: |
+          page='{"index.html":"<main>Ready</main>","style.css":"","script.js":""}'
+          base="--rm -i --pull=never"
+          for drop in none network read-only cap-drop no-new-privileges memory cpus pids-limit tmpfs; do
+            flags="$base"
+            [ $drop != network ] && flags="$flags --network=none"
+            [ $drop != read-only ] && flags="$flags --read-only"
+            [ $drop != cap-drop ] && flags="$flags --cap-drop=ALL"
+            [ $drop != no-new-privileges ] && flags="$flags --security-opt=no-new-privileges"
+            [ $drop != memory ] && flags="$flags --memory=512m"
+            [ $drop != cpus ] && flags="$flags --cpus=1"
+            [ $drop != pids-limit ] && flags="$flags --pids-limit=128"
+            [ $drop != tmpfs ] && flags="$flags --tmpfs=/tmp:rw,noexec,nosuid,size=96m"
+            code=0; echo "$page" | docker run $flags --user=10001 croft-check:local 2>/tmp/err || code=$?
+            echo "without $drop: exit $code"; tail -c 600 /tmp/err
+          done
       - name: Docker website check (valid and broken projects)
         # check.mjs exit codes, as interpreted by apps/server/src/sandbox.ts:
         #   0 = page passed, 1 = page failed the check, anything else = sandbox unavailable.

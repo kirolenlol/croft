@@ -7,7 +7,7 @@ const result=spawnSync("chromium",["--headless","--no-sandbox","--disable-gpu","
 // A page that never settles (for example an endless loop) is a broken project, not an unavailable sandbox.
 // Say why on stderr, so a failure can be diagnosed; the exit code is the verdict.
 const fail=(why)=>{console.error("check: "+why);process.exit(1)};
-if(result.error?.code==="ETIMEDOUT")fail("page did not settle in time");
+if(result.error?.code==="ETIMEDOUT"){console.error(String(result.stderr).slice(-1500));fail("page did not settle in time")}
 if(result.status!==0||result.error){console.error("check: chromium exited "+result.status+" "+(result.error?.message??"")+"\n"+String(result.stderr).slice(-1500));process.exit(2)}
 if(!/<body[^>]*>[^]*<(main|h1|section)\b/i.test(result.stdout))fail("no main, h1 or section in the rendered page");
 const uncaught=String(result.stderr).match(/.*Uncaught \w*(Error|Exception)\b.*/);
