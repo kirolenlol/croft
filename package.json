@@ -1,0 +1,32 @@
+{
+  "name": "croft",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.29.3",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n server,web \"tsx watch apps/server/src/index.ts\" \"pnpm --filter @croft/web dev\"",
+    "backup":"tsx apps/server/src/maintenance.ts backup",
+    "restore":"tsx apps/server/src/maintenance.ts restore",
+    "start": "tsx apps/server/src/index.ts",
+    "build": "pnpm typecheck && pnpm --filter @croft/web build",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx apps/server/tests/run.ts",
+    "test:ui": "pnpm build && tsx apps/server/tests/run.ts --ui",
+    "lint": "eslint apps packages",
+    "format": "prettier --write apps/server/src apps/web/src apps/server/tests packages/shared/src"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.1",
+    "eslint": "^9.39.1",
+    "typescript-eslint": "^8.52.0",
+    "typescript": "~5.9.3",
+    "@types/node": "^22.19.0",
+    "concurrently": "^9.2.1",
+    "tsx": "^4.21.0",
+    "playwright": "^1.57.0",
+    "prettier": "^3.7.4"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "@croft/server",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@croft/shared": "workspace:*",
+    "@fastify/websocket": "^11.2.0",
+    "@libsql/client": "^0.15.15",
+    "@microsoft/copilot-sdk": "^2.0.15",
+    "@openai/codex": "^0.178.0",
+    "dotenv": "^17.2.3",
+    "drizzle-orm": "^0.45.1",
+    "fastify": "^5.7.0",
+    "zod": "^4.3.5"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.1",
+    "ws": "^8.18.3"
+  },
+  "optionalDependencies": {
+    "@qwen-code/qwen-code": "^0.30.3"
+  }
+}

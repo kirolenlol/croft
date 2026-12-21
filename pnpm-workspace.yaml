@@ -1,0 +1,7 @@
+packages:
+  - apps/*
+  - packages/*
+allowBuilds:
+  '@qwen-code/audio-capture': false
+  esbuild: true
+  koffi: false
