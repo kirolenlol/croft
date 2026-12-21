@@ -66,7 +66,8 @@ test("Town UI, one-key setup, Pause, board delivery and direct messages", async 
       errors.push(err.message);
       console.error("pageerror:", err.message);
     });
-    page.setDefaultTimeout(15000);
+    // Software WebGL on GPU-less CI runners draws frames slowly.
+    page.setDefaultTimeout(process.env.CI ? 60000 : 15000);
     // Keep the scene independent of the runner clock: night mode adds lights and
     // particles that starve the main thread under software rendering on CI.
     await page.addInitScript(() =>
