@@ -56,6 +56,14 @@ test("Town UI, one-key setup, Pause, board delivery and direct messages", async 
       console.error("pageerror:", err.message);
     });
     page.setDefaultTimeout(15000);
+    // Keep the scene independent of the runner clock: night mode adds lights and
+    // particles that starve the main thread under software rendering on CI.
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "croft.look",
+        JSON.stringify({ light: "sunset", weather: "clear", sound: false }),
+      ),
+    );
     const click = (title: string) =>
       page.getByTitle(title, { exact: true }).click();
     await page.goto(url);
