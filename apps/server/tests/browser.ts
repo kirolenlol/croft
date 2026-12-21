@@ -49,6 +49,8 @@ test("Town UI, one-key setup, Pause, board delivery and direct messages", async 
   try {
     const page = await browser.newPage({
       viewport: { width: 1440, height: 920 },
+      // CI runners have no GPU; continuous software rendering starves the page.
+      reducedMotion: process.env.CI ? "reduce" : "no-preference",
     });
     const errors: string[] = [];
     page.on("pageerror", (err) => {

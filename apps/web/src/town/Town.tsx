@@ -2,7 +2,7 @@ import { TownMap } from "./Map";
 import { Atmosphere } from "./Atmosphere";
 import type { Weather } from "../Display";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as T from "three";
 import { type Role, type Agent } from "@croft/shared";
 import { scenery } from "./Scenery";
@@ -118,6 +118,19 @@ function Contact() {
     </mesh>
   ));
 }
+// With "reduce motion", redraw a few times a second instead of every frame. Eased
+// camera moves still finish, and slow or GPU-less machines stay responsive.
+const calm =
+  typeof matchMedia === "function" &&
+  matchMedia("(prefers-reduced-motion: reduce)").matches;
+function Calm() {
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    const timer = setInterval(() => invalidate(), 200);
+    return () => clearInterval(timer);
+  }, [invalidate]);
+  return null;
+}
 export default function Town({
   overview,
   route,
@@ -151,9 +164,11 @@ export default function Town({
       }
       shadows={{ type: T.PCFSoftShadowMap }}
       camera={{ near: 0.1, far: 90, position: [0, 18, 24] }}
-      dpr={[1, 1.6]}
+      dpr={calm ? 1 : [1, 1.6]}
+      frameloop={calm ? "demand" : "always"}
       gl={{ antialias: true, alpha: false }}
     >
+      {calm && <Calm />}
       <Camera zoom={zoom} chat={chat} />
       <Atmosphere overview={overview} night={night} weather={weather} />
       {overview ? (
