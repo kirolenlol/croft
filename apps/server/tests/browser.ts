@@ -121,7 +121,9 @@ test("Town UI, one-key setup, Pause, board delivery and direct messages", async 
     await page.getByLabel("Use for").selectOption("all");
     await page.getByLabel("API key").fill(fakeKey);
     await page.getByText("Connect & load models").click();
-    const models = page.getByLabel("Model ID");
+    // The field is a <select> until the connection switches the provider to an API source.
+    const models = page.getByLabel("Model ID").and(page.locator("input"));
+    await models.first().waitFor();
     await models.first().fill("fixture-chat");
     assert.equal(await models.last().inputValue(), "fixture-chat");
     await page.getByText("Save settings").click();

@@ -49,3 +49,31 @@ test("Opening a town upgrades an unversioned journal and refuses a newer schema"
   await db.execute("PRAGMA user_version=2");
   await assert.rejects(openStore(home), /newer Croft/);
 });
+test("A failed restore leaves no startable town behind, and newer schemas are refused", async (t) => {
+  const { rmSync, readdirSync } = await import("node:fs");
+  const { createClient } = await import("@libsql/client");
+  const { pathToFileURL } = await import("node:url");
+  const home = temp(t),
+    save = join(home, "save"),
+    target = join(home, "restored");
+  const a = await build(home);
+  await a.loop.enqueue("town", sample);
+  await a.loop.tick();
+  await a.loop.tick();
+  await a.app.close();
+  await snapshot(home, save, false);
+  // A recorded file goes missing after the backup was made.
+  rmSync(join(save, "workspace", "sample"), { recursive: true, force: true });
+  await assert.rejects(snapshot(save, target, true));
+  // Either the folder was removed, or Windows held it and the marker blocks startup.
+  if (existsSync(target)) {
+    assert.ok(readdirSync(target).includes("croft-incomplete"));
+    await assert.rejects(build(target), /unfinished/);
+  }
+  const db = createClient({
+    url: pathToFileURL(join(home, "croft.sqlite")).href,
+  });
+  await db.execute("PRAGMA user_version=2");
+  db.close();
+  await assert.rejects(snapshot(home, join(home, "newer"), false), /newer/);
+});

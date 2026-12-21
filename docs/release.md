@@ -2,7 +2,9 @@
 
 ## Install locally
 
-Use Node 22.13+ and pnpm 10.29.3. The [quick start](../README.md) runs directly from source. For a per-user installation from a trusted source archive use PowerShell `./install/Install.ps1` on Windows or `bash install/Install.command` on macOS. These scripts build the app, require network access for dependencies and refuse to overwrite an existing installation. The Windows launcher lives in Start and the macOS launcher in ~/Applications. Open http://127.0.0.1:4310 after starting it. These are unsigned source installers. Follow your operating system’s normal application trust policies.
+Use Node 22.13+ and pnpm 10.29.3. The [quick start](../README.md) runs directly from source. For a per-user installation from a trusted source archive use PowerShell `./install/Install.ps1` on Windows or `bash install/Install.command` on macOS. These scripts build the app, require network access for dependencies and refuse to overwrite an existing installation. The Windows launcher lives in Start and the macOS launcher in ~/Applications. Open http://127.0.0.1:4310 after starting it. These are unsigned source installers. Follow your operating system’s normal application trust policies. Both installers check for Node 22.13+ and pnpm 10, and remove a partial installation if a step fails.
+
+To uninstall, stop Croft, then delete the app folder and launcher: on Windows `%LOCALAPPDATA%\Croft` and `Croft` in the Start menu Programs folder; on macOS `~/Library/Application Support/Croft` and `~/Applications/Croft.command`. Your town data lives separately in CROFT_HOME (default `~/.croft`). Back it up or delete it yourself.
 
 ## Preserve a town
 
@@ -12,6 +14,9 @@ Use Node 22.13+ and pnpm 10.29.3. The [quick start](../README.md) runs directly 
 4. Croft upgrades unversioned databases on startup and refuses newer schema versions. Keep the original data folder for rollback.
 
 ## Public release gates
+
+Current status, with evidence for each gate: [release-readiness.md](release-readiness.md).
+
 
 - Run a clean frozen install, typecheck, lint, production build, tests, Chrome UI test and production dependency audit.
 - Confirm the Docker browser test with valid and broken projects. Verify Windows and macOS installers on clean machines. Smoke test backup and recovery on copies of realistic towns.

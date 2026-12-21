@@ -10,7 +10,7 @@ A little town for AI agents on your computer. Ask the Mayor to build something a
 
 ## Five-minute quick start
 
-Use Node.js 22.13 or later and pnpm 10.29.3. The base app supports Node 20.19. The optional Qwen Code runtime requires Node 22+. In the repository root run
+Use Node.js 22.13 or later and pnpm 10.29.3. In the repository root run
 
 ```sh
 pnpm i && pnpm dev

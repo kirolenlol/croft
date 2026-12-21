@@ -19,3 +19,12 @@ coverage/
 .pnpm-store/
 .local/
 .DS_Store
+# Runtime output if CROFT_HOME or a backup folder is placed inside the repo
+workspace/
+croft-backup-v1
+backups/
+# Test and tooling output
+test-results/
+playwright-report/
+*.tsbuildinfo
+.vercel/

@@ -1,13 +1,26 @@
 import { createClient } from "@libsql/client";
-import { existsSync, lstatSync, mkdirSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import { initialPolicy, type Entry, type Task } from "@croft/shared";
 import { workspace } from "./workspace";
 
+/** Present while a backup or restore is being written. openStore refuses such a home. */
+export const incomplete = "croft-incomplete";
 // Export only the journal and recorded artifacts. OAuth profiles and vault keys
 // stay with the original installation. Restores always go into a new directory.
+// The incomplete marker is written first and removed last, so a failed restore
+// never leaves a startable town without its safety resets. (A folder rename is
+// not used because Windows can hold the SQLite file open after close.)
 export async function snapshot(
   source: string,
   target: string,
@@ -19,9 +32,40 @@ export async function snapshot(
   if (restore && !existsSync(join(source, "croft-backup-v1")))
     throw Error("Choose a completed Croft backup.");
   mkdirSync(target, { mode: 0o700 });
+  const marker = join(target, incomplete);
+  writeFileSync(marker, "Croft could not finish this copy. Delete it.", {
+    mode: 0o600,
+  });
+  try {
+    await build(source, filename, target, restore);
+  } catch (e) {
+    // Remove the marker last, and only once nothing else is left, so a file
+    // Windows still holds open can never become a startable town.
+    for (const name of readdirSync(target))
+      if (name !== incomplete)
+        try {
+          rmSync(join(target, name), { recursive: true, force: true });
+        } catch {
+          // Leave it; the marker still blocks startup.
+        }
+    if (readdirSync(target).length === 1) rmSync(target, { recursive: true });
+    throw e;
+  }
+  unlinkSync(marker);
+}
+async function build(
+  source: string,
+  filename: string,
+  target: string,
+  restore: boolean,
+) {
   const db = createClient({ url: pathToFileURL(filename).href });
   const out = join(target, "croft.sqlite");
   try {
+    const version = Number(
+      (await db.execute("PRAGMA user_version")).rows[0][0],
+    );
+    if (version > 1) throw Error("This town requires a newer Croft release.");
     await db.execute({ sql: "VACUUM INTO ?", args: [resolve(out)] });
   } finally {
     db.close();
@@ -74,7 +118,10 @@ export async function snapshot(
         },
       ];
       for (const task of tasks.values()) {
-        if ((task.operation || task.project?.dest) && task.status !== "Done") {
+        if (
+          (task.operation || task.project?.dest) &&
+          task.status !== "Done"
+        ) {
           const { project, ...rest } = task;
           entries.push({
             at,

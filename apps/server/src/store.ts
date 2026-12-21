@@ -2,6 +2,7 @@ import { documentFor, index, vector, type Embedding } from "./memory";
 import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { defaults, seed, type Entry, type State } from "@croft/shared";
@@ -53,6 +54,10 @@ const embeddings = sqliteTable("embeddings", {
   weights: text({ mode: "json" }).$type<Embedding>().notNull(),
 });
 export async function openStore(home: string) {
+  if (existsSync(join(home, "croft-incomplete")))
+    throw new Error(
+      "This folder holds an unfinished backup or restore. Delete it and restore again.",
+    );
   const client = createClient({
     url: pathToFileURL(join(home, "croft.sqlite")).href,
   });

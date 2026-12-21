@@ -19,5 +19,67 @@ jobs:
       - run: pnpm test
       - run: pnpm test:ui
       - run: docker build -t croft-check:local sandbox
-      - run: |
-          echo '{"index.html":"<main>Ready</main>","style.css":"","script.js":""}' | docker run --rm -i --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges --tmpfs=/tmp:rw,noexec,nosuid,size=96m croft-check:local
+      - name: Docker website check (valid and broken projects)
+        # check.mjs exit codes, as interpreted by apps/server/src/sandbox.ts:
+        #   0 = page passed, 1 = page failed the check, anything else = sandbox unavailable.
+        # Valid fixtures must exit exactly 0 and broken fixtures exactly 1, so a broken
+        # image (for example missing Chromium, exit 2) can never count as "broken project detected".
+        run: |
+          fixtures="$RUNNER_TEMP/croft-fixtures"
+          mkdir -p "$fixtures"
+          # Same isolation flags as apps/server/src/sandbox.ts.
+          check() {
+            docker run --rm -i --pull=never --network=none --read-only --cap-drop=ALL \
+              --security-opt=no-new-privileges --user=10001 --memory=512m --cpus=1 \
+              --pids-limit=128 --tmpfs=/tmp:rw,noexec,nosuid,size=96m croft-check:local < "$1"
+          }
+          expect() {
+            local want="$1" name="$2" code=0
+            check "$fixtures/$name.json" || code=$?
+            if [ "$code" -ne "$want" ]; then
+              echo "::error::$name: expected exit $want, got $code"
+              exit 1
+            fi
+            echo "$name: exit $code as expected"
+          }
+
+          cat > "$fixtures/valid-minimal.json" <<'EOF'
+          {"index.html":"<main>Ready</main>","style.css":"","script.js":""}
+          EOF
+          cat > "$fixtures/valid-site.json" <<'EOF'
+          {"index.html":"<!doctype html><html><head><title>Bakery</title><link rel='stylesheet' href='style.css'></head><body><main><h1>Fresh bread</h1></main><script src='script.js'></script></body></html>","style.css":"main{color:#333}","script.js":"document.querySelector('h1').textContent='Fresh bread daily';"}
+          EOF
+          # Broken: page has no <main>, <h1> or <section>.
+          cat > "$fixtures/broken-no-landmark.json" <<'EOF'
+          {"index.html":"<!doctype html><html><head><title>Bakery</title><link rel='stylesheet' href='style.css'></head><body><div>Fresh bread</div><script src='script.js'></script></body></html>","style.css":"","script.js":""}
+          EOF
+          # Broken: script removes the only landmark at runtime (also proves JS runs in the container).
+          cat > "$fixtures/broken-script-removes-main.json" <<'EOF'
+          {"index.html":"<!doctype html><html><head><title>Bakery</title><link rel='stylesheet' href='style.css'></head><body><main>Fresh bread</main><script src='script.js'></script></body></html>","style.css":"","script.js":"document.querySelector('main').remove();"}
+          EOF
+          # Broken input: index.html missing, and malformed JSON (check.mjs throws, exit 1).
+          cat > "$fixtures/broken-missing-index.json" <<'EOF'
+          {"style.css":"","script.js":""}
+          EOF
+          cat > "$fixtures/broken-invalid-json.json" <<'EOF'
+          {"index.html":"<main>Ready</main>",
+          EOF
+          # Broken: uncaught runtime error while the DOM still looks valid. check.mjs only sees this
+          # if Chromium writes console errors to stderr; kept last so its result is unambiguous.
+          cat > "$fixtures/broken-runtime-error.json" <<'EOF'
+          {"index.html":"<!doctype html><html><head><title>Bakery</title><link rel='stylesheet' href='style.css'></head><body><main>Fresh bread</main><script src='script.js'></script></body></html>","style.css":"","script.js":"missingFunction();"}
+          EOF
+
+          # Broken: a page that never settles hits the timeout and must fail, not read as "unavailable".
+          cat > "$fixtures/broken-hang.json" <<'EOF'
+          {"index.html":"<main>Ready</main><script src='script.js'></script>","style.css":"","script.js":"while(true){}"}
+          EOF
+
+          expect 0 valid-minimal
+          expect 0 valid-site
+          expect 1 broken-no-landmark
+          expect 1 broken-script-removes-main
+          expect 1 broken-missing-index
+          expect 1 broken-invalid-json
+          expect 1 broken-hang
+          expect 1 broken-runtime-error
