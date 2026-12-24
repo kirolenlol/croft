@@ -19,7 +19,7 @@ To uninstall, stop Croft, then delete the app folder and launcher: on Windows `%
 
 1. Update `version` in package.json and add a section to CHANGELOG.md. Merge to main with all checks passing.
 2. Push a matching tag, for example `git tag v0.1.0` then `git push origin v0.1.0`. The Release workflow tests, packs and drafts a GitHub release with the package and its checksum. Review and publish the draft.
-3. The first npm version is published by hand from the drafted package: `npm publish croft-town-0.1.0.tgz`. After that, set up [trusted publishing](https://docs.npmjs.com/trusted-publishers) for `release.yml` with only staged publishing allowed, and add the repository variable `NPM_STAGE` with the value `true`. Later tags upload to npm's staging area, where a maintainer approves them with two-factor authentication.
+3. The first npm version is published by hand from the drafted package: `npm publish ./croft-town-0.1.0.tgz`. After that, set up [trusted publishing](https://docs.npmjs.com/trusted-publishers) for `release.yml` with only staged publishing allowed, and add the repository variable `NPM_STAGE` with the value `true`. Later tags upload to npm's staging area, where a maintainer approves them with two-factor authentication.
 
 `pnpm build`, `pnpm package` and `pnpm package:check` build and test the package locally without publishing.
 
