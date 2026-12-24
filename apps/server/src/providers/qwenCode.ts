@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { createRequire } from "node:module";
+import { runtimeRequire } from "../runtimes";
 import { existsSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { z } from "zod";
@@ -34,7 +34,7 @@ export function qwenLaunch(home: string) {
   env.QWEN_CODE_NO_RELAUNCH = "1";
   env.QWEN_CODE_DISABLE_CRON = "1";
   const cli = join(
-    dirname(createRequire(import.meta.url).resolve("@qwen-code/qwen-code")),
+    dirname(runtimeRequire("qwen").resolve("@qwen-code/qwen-code")),
     "cli-entry.js",
   );
   return rpcConnection(
@@ -77,7 +77,8 @@ export function qwenCode(home: string, launch = qwenLaunch): Account {
     let rpc: Connection;
     try {
       rpc = launch(home);
-    } catch {
+    } catch (e) {
+      if (e instanceof PlanError) throw e;
       throw new PlanError(
         "Install Qwen Code with pnpm install on a supported computer.",
         true,

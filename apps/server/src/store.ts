@@ -1,10 +1,7 @@
 import { documentFor, index, vector, type Embedding } from "./memory";
-import { createClient } from "@libsql/client";
-import { drizzle } from "drizzle-orm/libsql";
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { openDatabase, schemaVersion, transaction } from "./database";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { defaults, seed, type Entry, type State } from "@croft/shared";
 
 // Translate legacy built-in copy on replay, without editing the journal or user prompts.
@@ -45,36 +42,27 @@ function displayEntry(e: Entry): Entry {
     };
   return e;
 }
-const journal = sqliteTable("journal", {
-  id: integer().primaryKey({ autoIncrement: true }),
-  event: text({ mode: "json" }).$type<Entry>().notNull(),
-});
-const embeddings = sqliteTable("embeddings", {
-  eventId: integer().primaryKey(),
-  weights: text({ mode: "json" }).$type<Embedding>().notNull(),
-});
 export async function openStore(home: string) {
   if (existsSync(join(home, "croft-incomplete")))
     throw new Error(
       "This folder holds an unfinished backup or restore. Delete it and restore again.",
     );
-  const client = createClient({
-    url: pathToFileURL(join(home, "croft.sqlite")).href,
-  });
-  const version = Number(
-    (await client.execute("PRAGMA user_version")).rows[0][0],
-  );
+  const db = openDatabase(join(home, "croft.sqlite"));
+  const version = schemaVersion(db);
   if (version > 1) {
-    client.close();
+    db.close();
     throw new Error("This town requires a newer Croft release.");
   }
-  const db = drizzle(client);
-  await client.executeMultiple(`
+  db.exec(`
  CREATE TABLE IF NOT EXISTS journal(id INTEGER PRIMARY KEY AUTOINCREMENT,event TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS embeddings(eventId INTEGER PRIMARY KEY, weights TEXT NOT NULL);
  CREATE TRIGGER IF NOT EXISTS no_update BEFORE UPDATE ON journal BEGIN SELECT RAISE(ABORT,'immutable'); END;
  CREATE TRIGGER IF NOT EXISTS no_delete BEFORE DELETE ON journal BEGIN SELECT RAISE(ABORT,'immutable'); END;`);
-  if (version === 0) await client.execute("PRAGMA user_version=1");
+  if (version === 0) db.exec("PRAGMA user_version=1");
+  const addEvent = db.prepare("INSERT INTO journal(event) VALUES (?)"),
+    addWeights = db.prepare(
+      "INSERT INTO embeddings(eventId, weights) VALUES (?, ?)",
+    );
   const state: State = {
     config: defaults(),
     paused: false,
@@ -124,24 +112,33 @@ export async function openStore(home: string) {
   }
   // The journal is authoritative. Backfill old towns and recover incomplete projections.
   const saved = new Map(
-    (await db.select().from(embeddings)).map((r) => [r.eventId, r.weights]),
+    db
+      .prepare("SELECT eventId, weights FROM embeddings")
+      .all()
+      .map((r) => [
+        Number(r.eventId),
+        JSON.parse(String(r.weights)) as Embedding,
+      ]),
   );
-  async function remember(event: Entry, eventId: number) {
+  function remember(event: Entry, eventId: number) {
     const doc = documentFor(event);
     if (!doc) return;
     const cached = saved.get(eventId),
       weights = cached ?? vector(doc.request + " " + doc.answer);
     index(state, doc, weights);
     if (!cached)
-      await db
-        .insert(embeddings)
-        .values({ eventId, weights })
-        .catch(() => console.error("Memory index will rebuild on restart"));
+      try {
+        addWeights.run(eventId, JSON.stringify(weights));
+      } catch {
+        console.error("Memory index will rebuild on restart");
+      }
   }
-  for (const row of await db.select().from(journal).orderBy(journal.id)) {
-    const event = displayEntry(row.event);
+  for (const row of db
+    .prepare("SELECT id, event FROM journal ORDER BY id")
+    .all()) {
+    const event = displayEntry(JSON.parse(String(row.event)) as Entry);
     apply(event);
-    await remember(event, row.id);
+    remember(event, Number(row.id));
   }
   saved.clear();
   const listeners = new Set<(events: Entry[]) => void>();
@@ -152,11 +149,12 @@ export async function openStore(home: string) {
   function appendIf(check: () => boolean, ...entries: Entry[]) {
     const write = tail.then(async () => {
       if (!check()) return;
-      const rows = await db
-        .insert(journal)
-        .values(entries.map((event) => ({ event })))
-        .returning({ id: journal.id });
-      for (const [i, e] of entries.entries()) await remember(e, rows[i].id);
+      const ids = transaction(db, () =>
+        entries.map((e) =>
+          Number(addEvent.run(JSON.stringify(e)).lastInsertRowid),
+        ),
+      );
+      for (const [i, e] of entries.entries()) remember(e, ids[i]);
       entries.forEach(apply);
       listeners.forEach((f) => f(entries));
     });
@@ -173,7 +171,7 @@ export async function openStore(home: string) {
     listeners,
     close: async () => {
       await tail;
-      client.close();
+      db.close();
     },
   };
 }

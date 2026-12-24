@@ -81,6 +81,8 @@ export async function build(
   };
   await app.register(websocket);
   app.addHook("onRequest", async (req, res) => {
+    // The matched route, not the raw URL: the router also accepts encoded paths such as /%61pi.
+    const path = req.routeOptions.url ?? "";
     const host = req.headers.host ?? "";
     const remote =
       !!env.CROFT_TAILSCALE_HOST &&
@@ -95,20 +97,20 @@ export async function build(
         .send({ error: "Unrecognized Tailscale user or host." });
     if (
       remote &&
-      req.url.startsWith("/api/") &&
+      path.startsWith("/api/") &&
       ![
         "/api/state",
         "/api/events",
         "/api/messages",
         "/api/pause",
         "/api/human/resolve",
-      ].includes(req.url)
+      ].includes(path)
     )
       return res.code(403).send({
         error:
           "Use the host computer to manage connections, files and settings.",
       });
-    const oauth = req.method === "GET" && req.url.split("?")[0] === callback;
+    const oauth = req.method === "GET" && path === callback;
     if (
       (!remote && !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host)) ||
       (!oauth &&
@@ -118,7 +120,7 @@ export async function build(
       (!oauth && req.headers["sec-fetch-site"] === "cross-site")
     )
       return res.code(403).send({ error: "Local requests only" });
-    if (req.url.startsWith("/api/")) {
+    if (path.startsWith("/api/")) {
       res.header("Cache-Control", "no-store");
       if (req.method === "POST" && req.headers["x-croft"] !== "1")
         return res.code(403).send({ error: "Missing request header" });
@@ -427,7 +429,7 @@ export async function build(
       .header("Content-Disposition", 'attachment; filename="' + name + '"')
       .send(files.read(id, name));
   });
-  const root = resolve("apps/web/dist");
+  const root = resolve(env.CROFT_WEB || "apps/web/dist");
   // Only register literal build outputs. Never resolve an incoming URL as a file path.
   const types: Record<string, string> = {
     html: "text/html; charset=utf-8",

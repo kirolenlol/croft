@@ -10,9 +10,11 @@ const dir = resolve("apps/server/tests");
 try {
   const files = process.argv.includes("--ui")
     ? [join(dir, "browser.ts")]
-    : readdirSync(dir)
-        .filter((f) => f.endsWith(".test.ts"))
-        .map((f) => join(dir, f));
+    : process.argv.includes("--soak")
+      ? [join(dir, "endurance.ts")]
+      : readdirSync(dir)
+          .filter((f) => f.endsWith(".test.ts"))
+          .map((f) => join(dir, f));
   const run = spawnSync(
     process.execPath,
     ["--import", "tsx", "--test", ...files],

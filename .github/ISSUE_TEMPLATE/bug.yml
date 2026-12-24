@@ -1,0 +1,40 @@
+name: Something is broken
+description: Report a bug in Croft
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please leave out API keys, private chats and town files. Report security problems [privately](https://github.com/kirolenlol/croft/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it
+      placeholder: |
+        1. Start Croft with npx croft-town
+        2. Send ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Croft version
+      description: Run npx croft-town --version, or give the commit
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [Windows, macOS, Linux, Docker]
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: Model provider, if it matters

@@ -35,7 +35,7 @@ Copilot uses the official SDK in empty mode. Qwen Code runs in safe mode over AC
 
 ## Persistence
 
-Drizzle writes JSON events to a local SQLite journal through the libSQL file driver. Autoincrement IDs define replay order. Triggers reject UPDATE and DELETE. Task states and settings are projections of that history. Recovery blocks unfinished calls, accounts for unresolved reservations and avoids automatic replay.
+Croft writes JSON events to a local SQLite journal through Node’s built-in `node:sqlite`, so there is no native add-on to install or for Windows to block. Autoincrement IDs define replay order. Triggers reject UPDATE and DELETE. Task states and settings are projections of that history. Recovery blocks unfinished calls, accounts for unresolved reservations and avoids automatic replay.
 
 Each saved note and completed exchange has a local normalized term vector in the embeddings table keyed by journal event ID. On startup, missing entries are rebuilt from the journal. The server ranks by cosine similarity and applies role and channel restrictions before including up to three excerpts. Private memory is only eligible in a direct chat with that same agent. Short-term context is the last six messages in the active channel. Archive and file lookups return bounded, untrusted observations to the requesting role. Handing off resets these observations.
 

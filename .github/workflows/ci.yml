@@ -1,5 +1,8 @@
 name: Croft
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -89,3 +92,45 @@ jobs:
           expect 1 broken-invalid-json
           expect 1 broken-hang
           expect 1 broken-runtime-error
+
+  # What `npx croft-town` gives a new user, on each system.
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm package
+      - run: node scripts/check-package.mjs
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build --detach
+      - name: Finish the demo, then keep it across a new container
+        run: |
+          api=http://127.0.0.1:4310/api
+          ready() { curl --fail --silent --show-error --retry 30 --retry-delay 1 --retry-all-errors "$api/state"; }
+          finished() { ready | jq -e 'any(.tasks[]; .status == "Done" and .file)' > /dev/null; }
+          ready > /dev/null
+          curl --fail --silent -H 'x-croft: 1' -H 'content-type: application/json' \
+            -d '{"channel":"town","text":"Write a hello-world Python script"}' "$api/messages"
+          for _ in $(seq 60); do finished && break; sleep 1; done
+          finished
+          docker compose down
+          docker compose up --detach
+          finished
+      - if: failure()
+        run: docker compose logs
