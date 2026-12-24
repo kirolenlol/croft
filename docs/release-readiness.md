@@ -1,6 +1,14 @@
 # Release readiness · v0.1.0
 
-Status of each gate in [release.md](release.md). **Pass** means verified with the evidence shown. **Fixed** means a defect was found and corrected during this pass. **Open** means the gate still needs a person, an account or CI on clean machines. Croft is not ready for public release until every gate is Pass.
+Status of each gate in [release.md](release.md). **Pass** means verified with the evidence shown. **Fixed** means a defect was found and corrected during this pass. **Open** means the gate still needs a person, an account or CI on clean machines.
+
+Croft can go public once the gates under **Before going public** in release.md pass. Still open there:
+
+- Pull request checks on the final commit
+- The 72-hour endurance test
+- A real trial with a second provider, and disconnecting a real account. Real work and cancelling have passed with ChatGPT.
+
+Every other open item can follow after launch, because it covers an optional feature that is off by default or an extra check by hand.
 
 ## 1. Build and test
 
@@ -9,11 +17,10 @@ Status of each gate in [release.md](release.md). **Pass** means verified with th
 | Clean frozen install | Pass | Fresh `git clone` of the release commit, `pnpm install --frozen-lockfile` |
 | Typecheck, lint | Pass | `pnpm typecheck`, `pnpm lint` |
 | Production build | Pass | `pnpm build` (one chunk-size warning, no errors) |
-| Tests | Pass | `pnpm test`: 115 tests. One local Windows run had three test files fail to load. That did not repeat in the next three runs and matches the known Windows SQLite file-handle behaviour noted in `tests/run.ts`. |
+| Tests | Pass | `pnpm test`: 116 tests. One local Windows run had three test files fail to load. That did not repeat in the next three runs and matches the known Windows SQLite file-handle behaviour noted in `tests/run.ts`. |
 | Chrome UI test | Fixed | `pnpm test:ui` failed about one run in four because it filled the Model ID field before the provider switched it from a select to an input. The test now waits for the input (6/6 local passes). On GPU-less Linux CI the 3D town redrew every frame in software and starved the page. The town now honours the system "reduce motion" setting (on-demand redraws about five times a second), and CI runs the test with it on, ANGLE SwiftShader WebGL and a longer step timeout. Passes on GitHub Actions at commit 0de9cf9. |
 | Production dependency audit | Pass | `pnpm audit --prod --audit-level high` and the full `pnpm audit --audit-level high` report no known vulnerabilities |
 | Node version | Fixed | `package.json` engines and README said Node 20.19, while release.md and CI use 22. All now say Node 22.13+. Node 20 is end-of-life. |
-
 | Encoded request paths | Fixed | The access rules compared the raw URL, while the router also accepts encoded paths. `/%61pi/pause` skipped the `x-croft` header check for local requests and the short list of actions allowed from a phone. The rules now use the matched route. Regression test added. |
 | npm package | Pass | `pnpm package:check` installs the packed package into an empty folder, starts it, completes the demo and checks a second launch. The package leaves out the ChatGPT, Copilot and Qwen sign-in tools (together over 850 MB) and downloads one on request. CI runs the check on Windows, macOS and Linux. |
 
@@ -47,13 +54,13 @@ Status of each gate in [release.md](release.md). **Pass** means verified with th
 
 ## 5. Accounts, phone and external services
 
-All of these are **Open**. The automated tests simulate every external service.
+These are **Open**, except that real work and cancelling have passed with a ChatGPT plan. The automated tests simulate every external service. Only ChatGPT and one other provider are needed before going public.
 
 - Each advertised sign-in with authorized test accounts: ChatGPT (Codex), GitHub Copilot, Qwen Code, OpenRouter OAuth and each API key provider. Include quota exhaustion, cancellation and disconnection.
 - Notion sync and Tailscale remote access on a physical phone. Telegram bridge.
 - GitHub draft PRs and Vercel previews in isolated test projects.
 - Social integrations (X, LinkedIn, Bluesky, Reddit, Instagram, Discord) with approved test accounts.
-- Banking (Stripe) in test mode only.
+- Banking (Stripe). The adapter only accepts live keys, so it needs a safe test mode first.
 
 ## 6. Review and publication
 
@@ -63,9 +70,9 @@ All of these are **Open**. The automated tests simulate every external service.
 | Reporting contact | Ready at publish | `SECURITY.md` now directs reports to GitHub private vulnerability reporting on kirolenlol/croft. GitHub only offers it on public repositories (the API returns 404 while croft is private), so release.md makes enabling it the first step after publishing. |
 | Commit author | Pass | All commits use the GitHub noreply address of the repository owner. |
 | Release notes | Ready | [CHANGELOG.md](../CHANGELOG.md) |
-| Independent security review | Open | The automated reviews during development were not independent. Required before enabling unattended real-world actions. |
-| Long-duration test | Open | Several days with intermittent connectivity and restarts. |
-| Publish under MIT, verify CI | Open | The private repository kirolenlol/croft exists and both workflows pass at 0de9cf9. Make it public only after every gate above passes. |
+| Independent security review | Open, after launch | The automated reviews during development were not independent. Required before recommending unattended real-world actions. |
+| Long-duration test | Running | A 72-hour run with simulated outages, quota errors, restarts and a final restore started on 24 December 2026. |
+| Publish under MIT, verify CI | Open | The private repository kirolenlol/croft exists and both workflows pass at 0de9cf9. Make it public once the gates under **Before going public** pass. |
 
 ## Release notes
 

@@ -27,9 +27,23 @@ To uninstall, stop Croft, then delete the app folder and launcher: on Windows `%
 
 Current status, with evidence for each gate: [release-readiness.md](release-readiness.md).
 
+### Before going public
 
-- Run a clean frozen install, typecheck, lint, production build, tests, Chrome UI test and production dependency audit.
-- Confirm the Docker browser test with valid and broken projects. Verify Windows and macOS installers on clean machines. Smoke test backup and recovery on copies of realistic towns.
-- Verify each advertised login using authorized test accounts. Check quota exhaustion, cancellation and disconnection. Confirm Notion sync and remote access on a physical phone. Test GitHub draft PRs and previews in isolated projects. Verify social integrations with approved test accounts and financial operations in test environments.
-- Review credentials, repository contents, external permissions, generated assets, release notes and reporting contacts. Conduct independent security review before enabling unattended real-world actions. Run a long-duration test with intermittent connectivity and restarts.
-- Once these checks pass, select the GitHub owner and repository, publish the reviewed source under MIT and verify CI. Immediately after the repository becomes public, enable private vulnerability reporting (`gh api -X PUT repos/OWNER/REPO/private-vulnerability-reporting`) and confirm the Security tab offers **Report a vulnerability**, since SECURITY.md depends on it. Keep secrets, runtime state, local backups and private test artifacts outside source control.
+- All pull request checks pass: frozen install, typecheck, lint, production build, tests, Chrome UI test, production dependency audit, the npm package on three systems, both source installers and the Docker browser test.
+- The 72-hour endurance test finishes with intermittent outages, restarts, and a backup and restore.
+- The maintainer completes real work with ChatGPT and at least one other provider, including cancelling a task and disconnecting the account.
+- Repository contents and history are scanned for credentials and private data. Keep secrets, runtime state, local backups and private test artifacts outside source control.
+
+Then make the repository public. Immediately afterwards, enable private vulnerability reporting (`gh api -X PUT repos/OWNER/REPO/private-vulnerability-reporting`) and confirm the Security tab offers **Report a vulnerability**, since SECURITY.md depends on it.
+
+### After launch
+
+The optional services below are off by default. The README and changelog must keep calling them experimental, or simulated only, until their check passes.
+
+- An independent security review. Do not recommend unattended payments, posting or publishing before it is done.
+- The remaining sign-ins with authorized test accounts, including quota exhaustion.
+- Notion sync, Telegram, and remote access on a physical phone.
+- GitHub draft PRs and Vercel previews in isolated projects, and social integrations with approved test accounts.
+- Stripe transfers. The adapter only accepts live keys, so it needs a safe test mode first.
+- Both source installers, and `npx croft-town` on a Mac, tried by hand on clean machines.
+- Backup and recovery on a copy of a long-running town.
