@@ -71,6 +71,24 @@ test("Phone access requires the configured Tailscale user and does not grant adm
     });
   assert.equal((await post("messages", "bad")).statusCode, 403);
   assert.equal((await post("settings", user)).statusCode, 403);
+  // Encoded paths reach the same routes, so they must meet the same rules.
+  const encoded = (url: string, headers: Record<string, string>) =>
+    app.inject({ url, method: "POST", headers, payload: { paused: true } });
+  assert.equal(
+    (
+      await encoded("/%61pi/operations", {
+        host,
+        "tailscale-user-login": user,
+        "x-croft": "1",
+      })
+    ).statusCode,
+    403,
+  );
+  assert.equal(
+    (await encoded("/%61pi/pause", { host: "127.0.0.1:4310" })).statusCode,
+    403,
+  );
+  assert.equal(store.state.paused, false);
   assert.equal((await post("messages", user)).statusCode, 200);
   assert.equal(store.state.tasks[0].source, "phone");
   assert.equal(store.state.tasks[0].operation, undefined);
