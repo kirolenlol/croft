@@ -7,7 +7,7 @@
     "@fastify/websocket": "^11.2.0",
     "@microsoft/copilot-sdk": "^2.0.15",
     "@openai/codex": "^0.178.0",
-    "dotenv": "^17.2.3",
+    "dotenv": "^18.0.10",
     "fastify": "^5.7.0",
     "zod": "^4.3.5"
   },
