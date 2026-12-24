@@ -1,0 +1,34 @@
+name: Provider or integration report
+description: Tell us whether an account, model or integration works for you
+title: "[Provider] "
+labels: [documentation]
+body:
+  - type: markdown
+    attributes:
+      value: Croft is tested with simulated services, so reports from real accounts help everyone. Never include a key, token or account name.
+  - type: input
+    id: provider
+    attributes:
+      label: Provider or integration, and model
+      placeholder: Ollama, qwen3
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Did it work?
+      options: ["Yes", Partly, "No"]
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What did you try, and what happened?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Croft version and system
+    validations:
+      required: true

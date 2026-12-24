@@ -8,10 +8,21 @@ croft/
 ├── .env.example
 ├── .gitattributes
 ├── .github/
+│   ├── ISSUE_TEMPLATE/
+│   │   ├── bug.yml
+│   │   ├── config.yml
+│   │   ├── idea.yml
+│   │   └── provider.yml
+│   ├── dependabot.yml
+│   ├── pull_request_template.md
 │   └── workflows/
 │       ├── ci.yml
-│       └── installers.yml
+│       ├── codeql.yml
+│       ├── installers.yml
+│       └── release.yml
 ├── .gitignore
+├── CHANGELOG.md
+├── CODE_OF_CONDUCT.md
 ├── CONTRIBUTING.md
 ├── CROFT_BUILD_PROMPT.md
 ├── Dockerfile
@@ -26,6 +37,7 @@ croft/
 │   │   │   ├── backup.ts
 │   │   │   ├── budget.ts
 │   │   │   ├── channels.ts
+│   │   │   ├── cli.ts
 │   │   │   ├── index.ts
 │   │   │   ├── maintenance.ts
 │   │   │   ├── memory.ts
@@ -43,8 +55,10 @@ croft/
 │   │   │   │   └── qwenCode.ts
 │   │   │   ├── publish.ts
 │   │   │   ├── registry.ts
+│   │   │   ├── runtimes.ts
 │   │   │   ├── sandbox.ts
 │   │   │   ├── scheduler.ts
+│   │   │   ├── serve.ts
 │   │   │   ├── site.ts
 │   │   │   ├── store.ts
 │   │   │   ├── telegram.ts
@@ -57,6 +71,7 @@ croft/
 │   │       ├── browser.ts
 │   │       ├── budget.test.ts
 │   │       ├── channels.test.ts
+│   │       ├── endurance.ts
 │   │       ├── fakes.ts
 │   │       ├── helpers.ts
 │   │       ├── killer.test.ts
@@ -108,17 +123,23 @@ croft/
 │       └── vite.config.ts
 ├── docker-compose.yml
 ├── docs/
+│   ├── accounts.md
 │   ├── architecture.md
+│   ├── demo.gif
 │   ├── map.png
 │   ├── notion.md
+│   ├── npm.md
 │   ├── operations.md
 │   ├── phone.md
 │   ├── projects.md
 │   ├── providers.md
+│   ├── release-readiness.md
 │   ├── release.md
 │   ├── repository.md
+│   ├── roadmap.md
 │   ├── roles.md
 │   ├── safety.md
+│   ├── social-preview.png
 │   ├── tools.md
 │   └── town.png
 ├── eslint.config.js
@@ -140,5 +161,8 @@ croft/
 ├── sandbox/
 │   ├── Dockerfile
 │   └── check.mjs
+├── scripts/
+│   ├── check-package.mjs
+│   └── package.mjs
 └── tsconfig.json
 ```
