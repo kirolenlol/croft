@@ -31,6 +31,7 @@ Status of each gate in [release.md](release.md). **Pass** means verified with th
 |---|---|---|
 | Windows and macOS on clean machines | CI pass, manual open | `installers.yml` now copies the source to a path with a space, installs with Node 22.13.0, checks the shortcut or launcher, starts the app, polls `/` and `/api/state`, checks that a second install is refused, and cleans up. Both jobs pass on GitHub Actions at 0de9cf9. GitHub runners have Node and Homebrew preinstalled, so one manual check on a clean VM per OS is still required. |
 | Installer defects | Fixed | Both installers now check for Node 22.13+ and pnpm 10, remove a partial install when a step fails (previously every retry was refused), and put the user's own Node (nvm, volta) ahead of Homebrew on macOS. `Install.command` is now executable. Uninstall steps are added to release.md. |
+| Clean Windows 11, `npx` package | Fixed | Windows Sandbox with no developer tools: Croft crashed at startup because Windows blocked the unsigned libSQL add-on, which also needs the Visual C++ runtime. Croft now uses the SQLite built into Node, with the same file format. Retested in a new sandbox: starts, finishes the demo and loads the ChatGPT sign-in tool. The package was installed beforehand because the sandbox had no network. Not covered: a real download on a clean PC, or macOS. |
 
 ## 4. Backup and recovery
 

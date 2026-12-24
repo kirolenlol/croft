@@ -38,6 +38,7 @@ croft/
 │   │   │   ├── budget.ts
 │   │   │   ├── channels.ts
 │   │   │   ├── cli.ts
+│   │   │   ├── database.ts
 │   │   │   ├── index.ts
 │   │   │   ├── maintenance.ts
 │   │   │   ├── memory.ts

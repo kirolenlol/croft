@@ -1,4 +1,3 @@
-import { createClient } from "@libsql/client";
 import {
   existsSync,
   lstatSync,
@@ -9,9 +8,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import { initialPolicy, type Entry, type Task } from "@croft/shared";
+import { openDatabase, schemaVersion, transaction } from "./database";
 import { workspace } from "./workspace";
 
 /** Present while a backup or restore is being written. openStore refuses such a home. */
@@ -59,25 +58,22 @@ async function build(
   target: string,
   restore: boolean,
 ) {
-  const db = createClient({ url: pathToFileURL(filename).href });
+  const db = openDatabase(filename);
   const out = join(target, "croft.sqlite");
   try {
-    const version = Number(
-      (await db.execute("PRAGMA user_version")).rows[0][0],
-    );
-    if (version > 1) throw Error("This town requires a newer Croft release.");
-    await db.execute({ sql: "VACUUM INTO ?", args: [resolve(out)] });
+    if (schemaVersion(db) > 1)
+      throw Error("This town requires a newer Croft release.");
+    db.prepare("VACUUM INTO ?").run(resolve(out));
   } finally {
     db.close();
   }
-  const copy = createClient({ url: pathToFileURL(resolve(out)).href });
+  const copy = openDatabase(out);
   try {
-    const result = await copy.execute("PRAGMA integrity_check");
-    if (result.rows[0][0] !== "ok")
+    if (copy.prepare("PRAGMA integrity_check").get()?.integrity_check !== "ok")
       throw Error("Database failed integrity checks.");
-    const rows = await copy.execute("SELECT event FROM journal ORDER BY id");
+    const rows = copy.prepare("SELECT event FROM journal ORDER BY id").all();
     const tasks = new Map<string, Task>();
-    for (const row of rows.rows) {
+    for (const row of rows) {
       const entry = JSON.parse(String(row.event)) as Entry;
       if (entry.task) tasks.set(entry.task.id, entry.task);
     }
@@ -134,13 +130,10 @@ async function build(
           });
         }
       }
-      await copy.batch(
-        entries.map((e) => ({
-          sql: "INSERT INTO journal(event) VALUES (?)",
-          args: [JSON.stringify(e)],
-        })),
-        "write",
-      );
+      const add = copy.prepare("INSERT INTO journal(event) VALUES (?)");
+      transaction(copy, () => {
+        for (const e of entries) add.run(JSON.stringify(e));
+      });
     } else
       writeFileSync(
         join(target, "croft-backup-v1"),

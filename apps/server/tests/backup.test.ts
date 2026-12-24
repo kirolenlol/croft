@@ -6,6 +6,7 @@ import { sample, rules } from "@croft/shared";
 import { temp } from "./helpers";
 import { build } from "../src/app";
 import { snapshot } from "../src/backup";
+import { openDatabase, schemaVersion, transaction } from "../src/database";
 test("Backup and restore preserve artifacts, exclude secrets, pause work and reject overwrite", async (t) => {
   const home = temp(t),
     save = join(home, "save"),
@@ -35,24 +36,18 @@ test("Long idle periods never create calls or journal noise", async (t) => {
   assert.equal(store.state.events.length, n);
 });
 test("Opening a town upgrades an unversioned journal and refuses a newer schema", async (t) => {
-  const { createClient } = await import("@libsql/client");
-  const { pathToFileURL } = await import("node:url");
   const { openStore } = await import("../src/store");
   const home = temp(t);
-  const db = createClient({
-    url: pathToFileURL(join(home, "croft.sqlite")).href,
-  });
+  const db = openDatabase(join(home, "croft.sqlite"));
   t.after(() => db.close());
   const store = await openStore(home);
   await store.close();
-  assert.equal(Number((await db.execute("PRAGMA user_version")).rows[0][0]), 1);
-  await db.execute("PRAGMA user_version=2");
+  assert.equal(schemaVersion(db), 1);
+  db.exec("PRAGMA user_version=2");
   await assert.rejects(openStore(home), /newer Croft/);
 });
 test("A failed restore leaves no startable town behind, and newer schemas are refused", async (t) => {
   const { rmSync, readdirSync } = await import("node:fs");
-  const { createClient } = await import("@libsql/client");
-  const { pathToFileURL } = await import("node:url");
   const home = temp(t),
     save = join(home, "save"),
     target = join(home, "restored");
@@ -70,10 +65,27 @@ test("A failed restore leaves no startable town behind, and newer schemas are re
     assert.ok(readdirSync(target).includes("croft-incomplete"));
     await assert.rejects(build(target), /unfinished/);
   }
-  const db = createClient({
-    url: pathToFileURL(join(home, "croft.sqlite")).href,
-  });
-  await db.execute("PRAGMA user_version=2");
+  const db = openDatabase(join(home, "croft.sqlite"));
+  db.exec("PRAGMA user_version=2");
   db.close();
   await assert.rejects(snapshot(home, join(home, "newer"), false), /newer/);
+});
+test("A failed write leaves no partial entries, and the journal stays append-only", async (t) => {
+  const { openStore } = await import("../src/store");
+  const home = temp(t);
+  await (await openStore(home)).close();
+  const db = openDatabase(join(home, "croft.sqlite"));
+  t.after(() => db.close());
+  const count = () => db.prepare("SELECT count(*) n FROM journal").get()?.n;
+  const before = count();
+  const add = db.prepare("INSERT INTO journal(event) VALUES (?)");
+  assert.throws(() =>
+    transaction(db, () => {
+      add.run("{}");
+      add.run(null);
+    }),
+  );
+  assert.equal(count(), before);
+  assert.throws(() => db.exec("DELETE FROM journal"), /immutable/);
+  assert.throws(() => db.exec("UPDATE journal SET event='{}'"), /immutable/);
 });
