@@ -6,6 +6,7 @@ import { createInterface } from "node:readline";
 import { z } from "zod";
 import type { Adapter, Request, Emit, Tool } from "./index";
 import type { Rates } from "@croft/shared";
+import { runtimeRequire } from "../runtimes";
 
 export class PlanError extends Error {
   constructor(
@@ -29,7 +30,7 @@ const failure = () =>
 // Resolve the native executable supplied by the pinned official npm package.
 // Owning the process directly lets Pause stop it on Windows as well as POSIX.
 function native() {
-  const require = createRequire(import.meta.url);
+  const require = runtimeRequire("chatgpt");
   const local = createRequire(require.resolve("@openai/codex/package.json"));
   const pkg = local.resolve(
     "@openai/codex-" + process.platform + "-" + process.arch + "/package.json",
@@ -206,7 +207,8 @@ export function subscription(home: string, spawnClient = launch) {
     let rpc: Connection;
     try {
       rpc = spawnClient(home);
-    } catch {
+    } catch (e) {
+      if (e instanceof PlanError) throw e;
       throw new PlanError(
         "Install Croft with the optional Codex platform package on a supported computer.",
       );

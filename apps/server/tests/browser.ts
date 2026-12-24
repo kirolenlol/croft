@@ -339,8 +339,9 @@ test("Town UI, one-key setup, Pause, board delivery and direct messages", async 
                 e.getAttribute("title"),
               ),
               controls:
-                document.querySelector(".mapControls")?.outerHTML.slice(0, 800) ??
-                "missing",
+                document
+                  .querySelector(".mapControls")
+                  ?.outerHTML.slice(0, 800) ?? "missing",
             }),
           )
           .catch((e: Error) => e.message),

@@ -118,10 +118,7 @@ async function build(
         },
       ];
       for (const task of tasks.values()) {
-        if (
-          (task.operation || task.project?.dest) &&
-          task.status !== "Done"
-        ) {
+        if ((task.operation || task.project?.dest) && task.status !== "Done") {
           const { project, ...rest } = task;
           entries.push({
             at,

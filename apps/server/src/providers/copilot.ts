@@ -1,6 +1,8 @@
 import { readFileSync, existsSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { CopilotClient } from "@microsoft/copilot-sdk";
+import { pathToFileURL } from "node:url";
+import type { CopilotClient } from "@microsoft/copilot-sdk";
+import { runtimeRequire } from "../runtimes";
 import {
   accountAdapter,
   environment,
@@ -10,6 +12,13 @@ import {
 } from "./accounts";
 import { PlanError } from "./codex";
 
+/** Loaded on first use, so Croft starts without it. */
+async function sdk() {
+  const path = runtimeRequire("copilot").resolve("@microsoft/copilot-sdk");
+  return (await import(
+    pathToFileURL(path).href
+  )) as typeof import("@microsoft/copilot-sdk");
+}
 export function copilot(home: string): Account {
   const { env, cwd, root } = environment(home, "copilot");
   const binding = join(root, "account-id");
@@ -24,6 +33,7 @@ export function copilot(home: string): Account {
     signal?: AbortSignal,
     timeout = 30000,
   ) {
+    const { CopilotClient } = await sdk();
     const client = new CopilotClient({
       mode: "empty",
       runtime: {
@@ -122,15 +132,17 @@ export function copilot(home: string): Account {
           },
           stop.signal,
           960000,
-        ).catch(() => {
+        ).catch((e) => {
           if (!stop.signal.aborted) {
             failed = !!login;
             login = undefined;
           }
           reject(
-            new PlanError(
-              "Could not sign in to GitHub Copilot. Check connectivity and secure credential storage.",
-            ),
+            e instanceof PlanError && /extra download/.test(e.message)
+              ? e
+              : new PlanError(
+                  "Could not sign in to GitHub Copilot. Check connectivity and secure credential storage.",
+                ),
           );
         });
       });
