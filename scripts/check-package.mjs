@@ -42,6 +42,15 @@ const launch = (...args) =>
     timeout: 30000,
   });
 check(/^\d+\.\d+\.\d+/.test(launch("--version").stdout), "prints its version");
+check(
+  /^\d+\.\d+\.\d+/m.test(
+    npm(
+      `exec --yes --package "${join(root, tarball)}" -- croft-town --version`,
+      app,
+    ),
+  ),
+  "runs through npx",
+);
 check(launch("--help").stdout.includes("--no-open"), "prints help");
 
 const town = spawn(process.execPath, [entry, "--no-open"], { cwd: app, env });

@@ -8,7 +8,7 @@
 npx croft-town
 ```
 
-That's it. Croft opens in your browser with a free offline demo, so you can try it before connecting anything. You need [Node.js](https://nodejs.org) 22.13 or later. Works on Windows, macOS and Linux.
+The first time, npm asks before downloading it. Press Enter. Croft opens in your browser with a free offline demo, so you can try it before connecting anything. You need [Node.js](https://nodejs.org) 22.13 or later. Works on Windows, macOS and Linux.
 
 ## Why Croft
 
