@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { defaults } from "@croft/shared";
@@ -15,6 +16,13 @@ test("Recovery after outages, quota errors, restarts and restore", async (t) => 
     outages = 0,
     quotas = 0,
     restarts = 0;
+  // The test runner holds messages until the end, so a long run also writes to a file.
+  const report = (counts: object) => {
+    const line = JSON.stringify({ at: new Date().toISOString(), ...counts });
+    t.diagnostic(line);
+    if (process.env.CROFT_SOAK_LOG)
+      appendFileSync(process.env.CROFT_SOAK_LOG, line + "\n");
+  };
   const start = () =>
     build(home, { OPENAI_API_KEY: fakeKey }, async (_, init) => {
       attempts++;
@@ -91,15 +99,14 @@ test("Recovery after outages, quota errors, restarts and restore", async (t) => 
       await town.loop.tick();
     } while (Date.now() < wake);
     if (ids.size % 20 === 0)
-      t.diagnostic(
-        JSON.stringify({
-          tasks: ids.size,
-          attempts,
-          outages,
-          quotas,
-          restarts,
-        }),
-      );
+      report({
+        tasks: ids.size,
+        attempts,
+        outages,
+        quotas,
+        restarts,
+        memoryMb: Math.round(process.memoryUsage().rss / 1e6),
+      });
   } while (Date.now() - began < seconds * 1000 || ids.size < 20);
   await town.loop.pause(true);
   const backup = join(home, "saved"),
@@ -119,14 +126,13 @@ test("Recovery after outages, quota errors, restarts and restore", async (t) => 
     attempts,
   );
   assert.ok(quotas && outages && restarts);
-  t.diagnostic(
-    JSON.stringify({
-      tasks: ids.size,
-      attempts,
-      outages,
-      quotas,
-      restarts,
-      seconds: (Date.now() - began) / 1000,
-    }),
-  );
+  report({
+    passed: true,
+    tasks: ids.size,
+    attempts,
+    outages,
+    quotas,
+    restarts,
+    seconds: (Date.now() - began) / 1000,
+  });
 });
