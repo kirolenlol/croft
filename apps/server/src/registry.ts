@@ -383,16 +383,21 @@ export function instruction(
   const actions = (["archive", "read_file", "save_note"] as const).filter(
     (id) => allowed(role, id),
   );
-  const canDelegate = allowed(role, "delegate");
-  if (!canDelegate && !actions.length)
-    return { system: intro + " Give the finished answer as text." };
-  const targets = canDelegate
+  const targets = allowed(role, "delegate")
     ? eligible(state, task).map((id) => ({
         id,
         title: state.config.roles[id].title,
         goal: state.config.roles[id].goal.slice(0, 150),
       }))
     : [];
+  const canDelegate = targets.length > 0;
+  if (!canDelegate && !actions.length)
+    return { system: intro + " Give the finished answer as text." };
+  // Without this, most models paste a short script into the chat, which leaves nothing to download.
+  const makers = targets.filter(({ id }) =>
+    allowed(state.config.roles[id], "write_file"),
+  );
+  const maker = makers.find(({ id }) => id === "coder") ?? makers[0];
   const schema = z.toJSONSchema(
     assignment.extend({
       action: z.enum(["reply", ...(canDelegate ? ["assign"] : []), ...actions]),
@@ -404,10 +409,15 @@ export function instruction(
   return {
     system:
       intro +
-      " Respond with action reply, message and empty brief if you can finish. Use only these optional tools as needed and never repeat a lookup. " +
+      (maker
+        ? " When the user asks for something they can keep, such as a script, code, a page, a table or a document, choose action assign with target " +
+          maker.id +
+          ". They can only download work that is delivered as a file, so hand it over even when it is tiny, and never write it in message. Choose action reply, with message and empty brief, to answer a question, talk or report finished work."
+        : " Respond with action reply, message and empty brief if you can finish.") +
+      " Use only these optional tools as needed and never repeat a lookup. " +
       options +
       (canDelegate
-        ? " For file creation assign to coder if available. Delegate with action assign, target set to an eligible id, requirements in brief and handoff message. Eligible roles " +
+        ? " Delegate with action assign, target set to an eligible id, requirements in brief and handoff message. Eligible roles " +
           JSON.stringify(targets)
         : ""),
     tool: {

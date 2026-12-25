@@ -38,6 +38,7 @@ Croft is an early preview. Automated tests run on every change, but they use sim
 | Town, demo, chat, Board, Inbox, budgets, backup and restore | Tested automatically, including in a real browser |
 | `npx` package on Windows, macOS and Linux; Docker | Installed and used automatically on every change |
 | ChatGPT plan sign-in and daily work | Used for real by the maintainer |
+| GitHub Copilot sign-in, files, Pause and Retry | Tried for real on the Free plan |
 | Other accounts and API providers | Built to each provider's documentation, tested with simulated replies |
 | Notion board, Telegram, phone access | Optional and off. Tested with simulated services |
 | Posting, GitHub drafts, Vercel previews, Stripe transfers | Optional and off. Tested with simulated services. **Not independently security reviewed, so treat them as experimental** |

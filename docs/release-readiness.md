@@ -6,7 +6,7 @@ Croft can go public once the gates under **Before going public** in release.md p
 
 - Pull request checks on the final commit
 - The 72-hour endurance test
-- A real trial with a second provider, and disconnecting a real account. Real work and cancelling have passed with ChatGPT.
+- Disconnecting a real account. Real work and cancelling have passed with ChatGPT and GitHub Copilot.
 
 Every other open item can follow after launch, because it covers an optional feature that is off by default or an extra check by hand.
 
@@ -17,9 +17,10 @@ Every other open item can follow after launch, because it covers an optional fea
 | Clean frozen install | Pass | Fresh `git clone` of the release commit, `pnpm install --frozen-lockfile` |
 | Typecheck, lint | Pass | `pnpm typecheck`, `pnpm lint` |
 | Production build | Pass | `pnpm build` (one chunk-size warning, no errors) |
-| Tests | Pass | `pnpm test`: 116 tests. One local Windows run had three test files fail to load. That did not repeat in the next three runs and matches the known Windows SQLite file-handle behaviour noted in `tests/run.ts`. |
+| Tests | Pass | `pnpm test`: 127 tests. One local Windows run had three test files fail to load. That did not repeat in the next three runs and matches the known Windows SQLite file-handle behaviour noted in `tests/run.ts`. |
 | Chrome UI test | Fixed | `pnpm test:ui` failed about one run in four because it filled the Model ID field before the provider switched it from a select to an input. The test now waits for the input (6/6 local passes). On GPU-less Linux CI the 3D town redrew every frame in software and starved the page. The town now honours the system "reduce motion" setting (on-demand redraws about five times a second), and CI runs the test with it on, ANGLE SwiftShader WebGL and a longer step timeout. Passes on GitHub Actions at commit 0de9cf9. |
 | Production dependency audit | Pass | `pnpm audit --prod --audit-level high` and the full `pnpm audit --audit-level high` report no known vulnerabilities |
+| Work delivered as a file | Fixed | Asked for a small script, the Mayor often pasted it into the chat, so there was nothing to download. Measured with real replies, 53 of 90 file requests reached a coder: 15 to 17 of 18 with GPT-6.3 Astra and Copilot, 5 to 10 of 18 with smaller ChatGPT models. With clearer instructions it was 60 of 60, and all 40 questions were still answered in chat. Regression test added. |
 | Node version | Fixed | `package.json` engines and README said Node 20.19, while release.md and CI use 22. All now say Node 22.13+. Node 20 is end-of-life. |
 | Encoded request paths | Fixed | The access rules compared the raw URL, while the router also accepts encoded paths. `/%61pi/pause` skipped the `x-croft` header check for local requests and the short list of actions allowed from a phone. The rules now use the matched route. Regression test added. |
 | npm package | Pass | `pnpm package:check` installs the packed package into an empty folder, starts it, completes the demo and checks a second launch. The package leaves out the ChatGPT, Copilot and Qwen sign-in tools (together over 850 MB) and downloads one on request. CI runs the check on Windows, macOS and Linux. |
@@ -54,7 +55,7 @@ Every other open item can follow after launch, because it covers an optional fea
 
 ## 5. Accounts, phone and external services
 
-These are **Open**, except that real work and cancelling have passed with a ChatGPT plan. The automated tests simulate every external service. Only ChatGPT and one other provider are needed before going public.
+These are **Open**, except that real work and cancelling have passed with a ChatGPT plan and GitHub Copilot Free. The automated tests simulate every external service. Only ChatGPT and one other provider are needed before going public.
 
 - Each advertised sign-in with authorized test accounts: ChatGPT (Codex), GitHub Copilot, Qwen Code, OpenRouter OAuth and each API key provider. Include quota exhaustion, cancellation and disconnection.
 - Notion sync and Tailscale remote access on a physical phone. Telegram bridge.
