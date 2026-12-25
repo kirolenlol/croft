@@ -1,7 +1,11 @@
 import { readFileSync, existsSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { CopilotClient } from "@microsoft/copilot-sdk";
+import type {
+  AccountAuthenticateFailure,
+  CopilotClient,
+  CreateSessionOptions,
+} from "@microsoft/copilot-sdk";
 import { runtimeRequire } from "../runtimes";
 import {
   accountAdapter,
@@ -19,6 +23,43 @@ async function sdk() {
     pathToFileURL(path).href
   )) as typeof import("@microsoft/copilot-sdk");
 }
+/** Why GitHub refused, in words that say what to do next. */
+const refusals: Partial<Record<AccountAuthenticateFailure, string>> = {
+  cancelled: "The GitHub sign-in was cancelled. Sign in again for a new code.",
+  "tenant-denied": "Your organization does not allow this GitHub sign-in.",
+  "github-verification-unavailable":
+    "GitHub could not check your account just now. Wait a minute, then sign in again.",
+};
+/**
+ * The SDK's "empty" mode would set most of this, but it also turns off the system
+ * credential store, so a sign-in could never be saved. Croft only wants text back.
+ */
+const locked = {
+  enableConfigDiscovery: false,
+  systemMessage: {
+    mode: "customize",
+    sections: { environment_context: { action: "remove" } },
+  },
+  tools: { availableTools: [], manageScheduleEnabled: false },
+  hooks: { enableHostHooks: false, enableRepositoryHooks: false },
+  instructions: { skipCustomInstructions: true, onDemandDiscovery: false },
+  permissions: {
+    onRequest: async () => ({ kind: "denied-by-rules", rules: [] }),
+  },
+  state: {
+    enableCrossSessionStore: false,
+    skipEmbeddingRetrieval: true,
+    embeddingCacheStorage: "in-memory",
+    infiniteSessions: { enabled: false },
+    memory: { enabled: false },
+  },
+  github: { telemetryEnabled: false },
+  mcp: { oauthTokenStorage: "in-memory" },
+  git: { enableHostGitOperations: false, coauthorEnabled: false },
+  skills: { enabled: false, includedBuiltinSkills: [] },
+  agents: { localDiscoveryOnly: true },
+  experiments: { enableExperimentalMode: false },
+} satisfies Partial<CreateSessionOptions>;
 export function copilot(home: string): Account {
   const { env, cwd, root } = environment(home, "copilot");
   const binding = join(root, "account-id");
@@ -26,7 +67,7 @@ export function copilot(home: string): Account {
     existsSync(binding) ? readFileSync(binding, "utf8") : "";
   const failure = () => unavailable("GitHub Copilot");
   let login: { code: string; url: string; stop: () => void } | undefined;
-  let failed = false;
+  let failed = "";
   const active = new Set<AbortController>();
   async function withClient<T>(
     fn: (client: CopilotClient) => Promise<T>,
@@ -35,7 +76,7 @@ export function copilot(home: string): Account {
   ) {
     const { CopilotClient } = await sdk();
     const client = new CopilotClient({
-      mode: "empty",
+      mode: "coding-agent",
       runtime: {
         kind: "spawned-stdio",
         env,
@@ -43,6 +84,7 @@ export function copilot(home: string): Account {
         workingDirectory: cwd,
       },
       github: { useLoggedInUser: true },
+      observability: { logLevel: "none" },
     });
     const stop = new AbortController();
     active.add(stop);
@@ -97,15 +139,23 @@ export function copilot(home: string): Account {
     return (await client.listModels()).map((m) => m.id).sort();
   }
   const list = () => withClient(models);
+  /** This private home lists only accounts signed in through Croft. */
+  async function keepOnly(client: CopilotClient, accountId: string) {
+    for (const a of await client.rpc.account.list())
+      if (a.accountId !== accountId)
+        await client.rpc.account.logout({ accountId: a.accountId });
+  }
   function cancel() {
     login?.stop();
     login = undefined;
-    failed = false;
+    failed = "";
   }
   return {
     async start() {
       cancel();
       const stop = new AbortController();
+      let problem =
+        "The GitHub code expired, was declined or the connection dropped. Sign in again for a new code.";
       return new Promise((resolve, reject) => {
         void withClient(
           async (client) => {
@@ -124,8 +174,16 @@ export function copilot(home: string): Account {
             login = { ...info, stop: () => stop.abort() };
             resolve(info);
             const end = await auth.advance(flow);
-            if (end.kind !== "completed") throw failure();
+            if (end.kind !== "completed") {
+              if (end.kind === "plaintext-consent-required")
+                problem =
+                  "GitHub accepted the sign-in, but this computer has no secure place to keep it. Turn on Windows Credential Manager, macOS Keychain or a Linux keyring, then sign in again.";
+              else if (end.kind === "failed")
+                problem = refusals[end.reason] ?? problem;
+              throw failure();
+            }
             if (!stop.signal.aborted) {
+              await keepOnly(client, end.account.accountId);
               writeFileSync(binding, end.account.accountId, { mode: 0o600 });
               login = undefined;
             }
@@ -134,7 +192,7 @@ export function copilot(home: string): Account {
           960000,
         ).catch((e) => {
           if (!stop.signal.aborted) {
-            failed = !!login;
+            failed = login ? problem : "";
             login = undefined;
           }
           reject(
@@ -157,10 +215,9 @@ export function copilot(home: string): Account {
           code: login.code,
         };
       if (failed) {
-        failed = false;
-        throw new PlanError(
-          "GitHub sign-in failed or expired. Try again with secure credential storage enabled.",
-        );
+        const reason = failed;
+        failed = "";
+        throw new PlanError(reason);
       }
       const models = await list();
       return { connected: !!models.length, pending: false, models };
@@ -168,12 +225,7 @@ export function copilot(home: string): Account {
     async logout() {
       cancel();
       await withClient(async (c) => {
-        const accountId = selected();
-        if (
-          accountId &&
-          (await c.rpc.account.list()).some((a) => a.accountId === accountId)
-        )
-          await c.rpc.account.logout({ accountId });
+        await keepOnly(c, "");
         rmSync(binding, { force: true });
       });
     },
@@ -190,20 +242,10 @@ export function copilot(home: string): Account {
           const session = await c.createSession({
             model: req.model,
             workingDirectory: cwd,
-            enableConfigDiscovery: false,
-            tools: { availableTools: [] },
-            hooks: { enableHostHooks: false, enableRepositoryHooks: false },
-            instructions: { skipCustomInstructions: true },
-            permissions: {
-              onRequest: async () => ({ kind: "denied-by-rules", rules: [] }),
-            },
-            state: {
-              enableCrossSessionStore: false,
-              skipEmbeddingRetrieval: true,
-              infiniteSessions: { enabled: false },
-            },
+            ...locked,
             events: { streaming: !!emit },
           });
+          await session.rpc.options.update({ plugins: { installed: [] } });
           let input = 0,
             output = 0,
             seen = "";

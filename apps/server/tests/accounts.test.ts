@@ -16,6 +16,7 @@ import { build } from "../src/app";
 import { setup, temp, fakeKey, route, file } from "./helpers";
 import { vault } from "../src/vault";
 import { accountAdapter, type Account } from "../src/providers/accounts";
+import { copilot } from "../src/providers/copilot";
 import { qwenCode } from "../src/providers/qwenCode";
 import type { Connection } from "../src/providers/codex";
 
@@ -121,6 +122,149 @@ test("Copilot Claude hands off to Qwen Code with plan accounting and no paid fal
   // Phase 3: a provider failure with no Task Killer model goes to Needs Human.
   assert.equal(store.state.tasks[0].status as string, "Needs Human");
   assert.equal(paid, 0);
+});
+test("Copilot sign-in uses secure storage, keeps one account, explains a refusal and stays locked down", async (t) => {
+  const home = temp(t),
+    runtimes = temp(t),
+    sdk = join(runtimes, "node_modules", "@microsoft", "copilot-sdk"),
+    before = process.env.CROFT_RUNTIMES;
+  mkdirSync(sdk, { recursive: true });
+  writeFileSync(join(runtimes, "package.json"), "{}");
+  writeFileSync(
+    join(sdk, "package.json"),
+    JSON.stringify({ type: "module", exports: "./index.js" }),
+  );
+  writeFileSync(
+    join(sdk, "index.js"),
+    "export const CopilotClient = globalThis.croftFakeCopilot;",
+  );
+  const account = (login: string) => ({
+    accountId: login,
+    login,
+    supportsInference: true,
+  });
+  let saved: ReturnType<typeof account>[] = [],
+    end: object = {};
+  const modes: string[] = [],
+    sessions: object[] = [],
+    updates: object[] = [];
+  const scope = globalThis as { croftFakeCopilot?: unknown };
+  scope.croftFakeCopilot = class {
+    constructor(options: { mode: string }) {
+      modes.push(options.mode);
+    }
+    async start() {}
+    async forceStop() {}
+    // Like the real runtime, a new process picks the account saved first.
+    async getAuthStatus() {
+      return {
+        isAuthenticated: !!saved.length,
+        login: saved[0]?.login,
+        authType: "user",
+      };
+    }
+    async listModels() {
+      return [{ id: "fixture-model" }];
+    }
+    async createSession(config: object) {
+      sessions.push(config);
+      return {
+        rpc: { options: { update: async (o: object) => updates.push(o) } },
+        on() {},
+        sendAndWait: async () => ({ data: { content: "HELLO" } }),
+      };
+    }
+    rpc = {
+      account: {
+        list: async () => [...saved],
+        logout: async ({ accountId }: { accountId: string }) => {
+          saved = saved.filter((a) => a.accountId !== accountId);
+        },
+        authenticate: {
+          steps: 0,
+          begin: async () => ({ flowId: "flow" }),
+          async advance() {
+            if (!this.steps++)
+              return {
+                kind: "device-code",
+                userCode: "TEST-1234",
+                verificationUri: "https://github.com/login/device",
+              };
+            if ("account" in end) saved.push(end.account as (typeof saved)[0]);
+            return end;
+          },
+        },
+      },
+    };
+  };
+  process.env.CROFT_RUNTIMES = runtimes;
+  const town = copilot(home);
+  t.after(() => {
+    town.close();
+    delete scope.croftFakeCopilot;
+    if (before === undefined) delete process.env.CROFT_RUNTIMES;
+    else process.env.CROFT_RUNTIMES = before;
+  });
+  async function signIn(result: object) {
+    end = result;
+    assert.equal((await town.start()).code, "TEST-1234");
+    for (;;) {
+      const status = await town.status();
+      if (!status.pending) return status;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  }
+  await assert.rejects(
+    signIn({ kind: "plaintext-consent-required" }),
+    /no secure place to keep it/,
+  );
+  await assert.rejects(
+    signIn({ kind: "failed", reason: "tenant-denied", message: "raw" }),
+    /organization does not allow/,
+  );
+  await assert.rejects(
+    signIn({ kind: "failed", reason: "other", message: "raw" }),
+    /expired, was declined/,
+  );
+  for (const login of ["first", "second"]) {
+    const status = await signIn({ kind: "completed", account: account(login) });
+    assert.deepEqual(status.models, ["fixture-model"]);
+    assert.deepEqual(saved, [account(login)]);
+  }
+  await town.adapter.chat({
+    model: "fixture-model",
+    system: "s",
+    user: "u",
+    max: 10,
+    signal: AbortSignal.timeout(5000),
+  } as Parameters<typeof town.adapter.chat>[0]);
+  // "empty" mode turns off the system credential store, so nothing could be saved.
+  assert.deepEqual([...new Set(modes)], ["coding-agent"]);
+  const { permissions } = sessions[0] as {
+    permissions: { onRequest(): Promise<{ kind: string }> };
+  };
+  assert.equal((await permissions.onRequest()).kind, "denied-by-rules");
+  const session = JSON.parse(JSON.stringify(sessions[0]));
+  assert.deepEqual(session.tools.availableTools, []);
+  for (const off of [
+    session.enableConfigDiscovery,
+    session.github.telemetryEnabled,
+    session.hooks.enableHostHooks,
+    session.hooks.enableRepositoryHooks,
+    session.git.enableHostGitOperations,
+    session.skills.enabled,
+    session.state.memory.enabled,
+    session.state.enableCrossSessionStore,
+    session.experiments.enableExperimentalMode,
+  ])
+    assert.equal(off, false);
+  assert.deepEqual(session.systemMessage.sections, {
+    environment_context: { action: "remove" },
+  });
+  assert.deepEqual(updates, [{ plugins: { installed: [] } }]);
+  await town.logout();
+  assert.deepEqual(saved, []);
+  assert.equal((await town.status()).connected, false);
 });
 test("Qwen ACP restricts model selection to OAuth sessions and streams the reply", async (t) => {
   const home = temp(t),
