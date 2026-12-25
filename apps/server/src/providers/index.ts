@@ -7,7 +7,10 @@ export type Request = {
   system: string;
   user: string;
   model: string;
+  /** Most tokens to ask for. Most models count hidden thinking toward it. */
   max: number;
+  /** Asks a thinking model to keep it short. */
+  effort?: "low";
   signal: AbortSignal;
 };
 export type Tool = {
@@ -15,7 +18,9 @@ export type Tool = {
   description: string;
   schema: Record<string, unknown>;
 };
-export type Reply = { text: string; usage: Rates | null };
+/** Why a finished request has no usable text. */
+export type Stop = "length" | "declined" | "no-tool";
+export type Reply = { text: string; usage: Rates | null; stop?: Stop };
 export type Emit = (text: string) => void;
 export interface Adapter {
   chat(req: Request): Promise<Reply>;
@@ -24,19 +29,51 @@ export interface Adapter {
   listModels(): Promise<string[]>;
   estimateCost(tokens: Rates, rates: Rates): number;
 }
+/** How long one reply may take. Fetch itself gives up after 300 seconds. */
+export const replyMs = 280000;
 export class ApiFailure extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    message?: string,
+    /** The setting the model refused. The request may work without it. */
+    readonly refused?: "effort" | "max",
+  ) {
     super(
-      status === 401 || status === 403
-        ? "Check your provider key and model access."
-        : status === 429
-          ? "Provider quota or rate limit reached."
-          : status === 400 || status === 404
-            ? "Check the model ID or try JSON tools in Settings."
-            : "Provider request failed. Check your connection.",
+      message ??
+        (status === 401 || status === 403
+          ? "Check your provider key and model access."
+          : status === 402
+            ? "Your provider account needs credit or a payment method."
+            : status === 429
+              ? "Provider quota or rate limit reached."
+              : status === 400 || status === 404
+                ? "Check the model ID or try JSON tools in Settings."
+                : status === 504
+                  ? "Provider did not answer in time. Try again or pick a faster model."
+                  : status >= 500
+                    ? "Provider is having trouble. Try again in a few minutes."
+                    : "Provider request failed. Check your connection."),
     );
   }
 }
+/** These list their models to anyone, so a mistyped key would look connected. */
+const keyChecks: Partial<Record<Provider, string>> = {
+  openrouter: "https://openrouter.ai/api/v1/key",
+  nanogpt: "https://api.nano-gpt.com/api/subscription/v1/usage",
+  synthetic: "https://api.synthetic.new/v2/quotas",
+};
+/** Documented to accept a thinking level. The others keep their own default. */
+const effortSetting: Provider[] = [
+  "openai",
+  "anthropic",
+  "xai",
+  "gemini",
+  "deepseek",
+  "kimi",
+  "openrouter",
+  "nanogpt",
+  "synthetic",
+];
 export function estimateCost(tokens: Rates, rates: Rates) {
   return (tokens.input * rates.input + tokens.output * rates.output) / 1e6;
 }
@@ -94,22 +131,96 @@ export function adapter(
   const request: Transport = async (route, body, signal) => {
     const path =
       id === "opencode" ? (body ? "/openai/v1" : "/v1") + route : route;
-    const response = await send(base + path, {
-      redirect: "error",
-      headers: { ...headers, "content-type": "application/json" },
-      method: body ? "POST" : "GET",
-      body: JSON.stringify(body),
-      signal: signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(90000)])
-        : AbortSignal.timeout(15000),
-    });
-    if (!response.ok) throw new ApiFailure(response.status);
-    return response;
+    let response: Response;
+    try {
+      response = await send(route.startsWith("https:") ? route : base + path, {
+        redirect: "error",
+        headers: { ...headers, "content-type": "application/json" },
+        method: body ? "POST" : "GET",
+        body: JSON.stringify(body),
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(replyMs)])
+          : AbortSignal.timeout(15000),
+      });
+    } catch (error) {
+      if (signal?.aborted || timedOut(error)) throw error;
+      throw new ApiFailure(
+        0,
+        id === "ollama"
+          ? "Ollama is not running on this computer. Start it and try again."
+          : undefined,
+      );
+    }
+    if (response.ok) return response;
+    // Only used to tell failures apart. It can repeat the key, so it is never shown.
+    const why = await response.text().catch(() => "");
+    // Some services say 422 for a setting they refuse.
+    if (response.status === 400 || response.status === 422) {
+      // xAI and Gemini answer a wrong key with 400 instead of 401.
+      if ((id === "xai" || id === "gemini") && /api key/i.test(why))
+        throw new ApiFailure(401);
+      // Anthropic does the same for an empty balance and a spend limit.
+      if (id === "anthropic" && /credit balance/i.test(why))
+        throw new ApiFailure(402);
+      if (id === "anthropic" && /usage limits/i.test(why))
+        throw new ApiFailure(429);
+      throw new ApiFailure(
+        400,
+        undefined,
+        /tool|function/i.test(why)
+          ? undefined
+          : /effort|reasoning/i.test(why)
+            ? "effort"
+            : /max_(completion_)?tokens/i.test(why)
+              ? "max"
+              : undefined,
+      );
+    }
+    throw new ApiFailure(
+      response.status,
+      id === "ollama" && response.status === 404
+        ? "Ollama does not have this model. Download it with ollama pull, or pick another one in Settings."
+        : undefined,
+    );
   };
-  const run = messages ? anthropic(request) : openai(request, id !== "openai");
+  const transport = messages
+    ? anthropic(request)
+    : openai(request, id !== "openai");
+  const run: Run = async (...args) => {
+    try {
+      return await transport(...args);
+    } catch (error) {
+      throw timedOut(error) ? new ApiFailure(504) : error;
+    }
+  };
+  /** Some models refuse the thinking level or the size of the limit. They get the plain request. */
+  const ask: Run = async (req, tool, emit, json) => {
+    try {
+      return await run(
+        effortSetting.includes(id) ? { ...req, effort: "low" } : req,
+        tool,
+        emit,
+        json,
+      );
+    } catch (error) {
+      if (
+        !(error instanceof ApiFailure && error.status === 400) ||
+        (tool && !error.refused)
+      )
+        throw error;
+      const max = error.refused === "effort" ? req.max : Math.ceil(req.max / 2);
+      return run({ ...req, max }, tool, emit, json);
+    }
+  };
   return {
     estimateCost,
     async listModels() {
+      const check = keyChecks[id];
+      if (check)
+        await request(check).catch((error: unknown) => {
+          if (error instanceof ApiFailure && [401, 403].includes(error.status))
+            throw error;
+        });
       const models: string[] = [];
       let route = "/models";
       while (route) {
@@ -135,34 +246,53 @@ export function adapter(
       }
       return [...new Set(models)].sort();
     },
-    chat: (req) => run(req),
-    stream: (req, emit) => run(req, undefined, emit),
+    chat: (req) => ask(req),
+    stream: (req, emit) => ask(req, undefined, emit),
     async toolCall(req, tool, json) {
-      if (!json) {
-        try {
-          return await run(req, tool);
-        } catch (error) {
-          if (!(error instanceof ApiFailure && error.status === 400))
-            throw error;
-        }
+      const asJson = (max: number) =>
+        ask(
+          {
+            ...req,
+            max,
+            system:
+              req.system +
+              " Return ONLY a JSON object with the arguments of " +
+              tool.name +
+              " matching this JSON schema: " +
+              JSON.stringify(tool.schema),
+          },
+          undefined,
+          undefined,
+          true,
+        );
+      // MiniMax lets the model decide whether to use a tool, so Croft asks for JSON.
+      if (json || id === "minimax") return asJson(req.max);
+      let first: Reply;
+      try {
+        first = await ask(req, tool);
+      } catch (error) {
+        if (!(error instanceof ApiFailure && error.status === 400)) throw error;
+        return asJson(req.max);
       }
-      return run(
-        {
-          ...req,
-          system:
-            req.system +
-            " Return ONLY a JSON object with the arguments of " +
-            tool.name +
-            " matching this JSON schema: " +
-            JSON.stringify(tool.schema),
-        },
-        undefined,
-        undefined,
-        true,
-      );
+      // Some services accept the tool and then ignore it. Ask again with what is left of the same limit.
+      const left = req.max - (first.usage?.output ?? req.max);
+      if (first.stop !== "no-tool" || left < 1024) return first;
+      const second = await asJson(left).catch(() => null);
+      return second
+        ? {
+            ...second,
+            usage: first.usage &&
+              second.usage && {
+                input: first.usage.input + second.usage.input,
+                output: first.usage.output + second.usage.output,
+              },
+          }
+        : first;
     },
   };
 }
+const timedOut = (error: unknown) =>
+  error instanceof Error && error.name === "TimeoutError";
 export type Transport = (
   route: string,
   body?: object,

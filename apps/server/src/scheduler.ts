@@ -20,6 +20,7 @@ import {
   type Task,
   type Entry,
   type Channel,
+  type Model,
   type Usage,
   type BlockReason,
 } from "@croft/shared";
@@ -29,12 +30,25 @@ import {
   type Adapter,
   type Request,
   type Reply,
+  type Stop,
 } from "./providers";
 import { budgetError, reserve } from "./budget";
 import { maxSteps } from "./policy";
 import type { Store } from "./store";
 import type { vault } from "./vault";
 import type { workspace } from "./workspace";
+
+/** Key-based models count hidden thinking toward the limit, so they get more room. Plan apps take no limit. */
+const replyLimit = (website: boolean, provider: Model["provider"]) =>
+  isRuntime(provider) ? (website ? 6000 : 2048) : website ? 12000 : 8192;
+const stopped: Record<Stop, string> = {
+  length:
+    "The model used up its reply limit before it finished. Try again or pick another model.",
+  declined:
+    "The model declined this request. Rephrase it or pick another model.",
+  "no-tool":
+    "This model ignored Croft's reply format. Turn on Prefer JSON tools in Settings.",
+};
 
 async function demo(
   task: Task,
@@ -454,7 +468,7 @@ export function scheduler(
         observations: task.observations,
         memory: recall(state, task),
       }),
-      max: task.project && task.owner === "coder" ? 6000 : 2048,
+      max: replyLimit(!!task.project && task.owner === "coder", model.provider),
       model: model.model,
       signal,
     };
@@ -687,6 +701,7 @@ export function scheduler(
           : "Model usage",
       };
       signal.throwIfAborted();
+      if (reply.stop) throw new PlanError(stopped[reply.stop]);
       if (!reply.text.trim() || keys.containsSecret(reply.text))
         throw Error("Invalid response");
       const events: Entry[] = [usage];
@@ -780,7 +795,7 @@ export function scheduler(
       const rejected =
         (error instanceof PlanError && error.beforeTurn) ||
         (error instanceof ApiFailure &&
-          [400, 401, 403, 404, 429].includes(error.status));
+          [400, 401, 402, 403, 404, 429].includes(error.status));
       const charge =
         started && !offline && !rejected
           ? quote

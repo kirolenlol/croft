@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { defaults, totals, sample } from "@croft/shared";
 import { subscription, type Connection } from "../src/providers/codex";
 import { file, route, setup, temp } from "./helpers";
-function fakePlan() {
+type Turn = (next: (method: string, payload: unknown) => void) => void;
+function fakePlan(turn?: Turn) {
   let signedIn = true;
   let turns = 0;
   const spawn = (): Connection => {
@@ -50,6 +51,12 @@ function fakePlan() {
           return { thread: { id: "fixture" } };
         }
         if (method === "turn/start") {
+          if (turn) {
+            turn((method, payload) =>
+              next(method, { threadId: "fixture", ...(payload as object) }),
+            );
+            return {};
+          }
           const threadId = "fixture",
             text = JSON.stringify(turns++ ? file : route);
           next("item/agentMessage/delta", { threadId, delta: text });
@@ -124,4 +131,60 @@ test("Plan login rejects redirects to untrusted hosts", async () => {
     },
   }));
   await assert.rejects(plan.start());
+});
+test("A ChatGPT refusal names the real reason and costs nothing unless work was done", async (t) => {
+  const usage = {
+    tokenUsage: { total: { inputTokens: 15, outputTokens: 9 } },
+  };
+  const secret = "The private request text";
+  for (const [info, text, worked] of [
+    ["usageLimitExceeded", /plan limit is reached/, false],
+    ["modelNotFound", /does not include this model/, false],
+    ["unauthorized", /sign-in has expired/, false],
+    ["usageLimitExceeded", /plan limit is reached/, true],
+    [
+      { httpConnectionFailed: { httpStatusCode: 502 } },
+      /Codex could not/,
+      true,
+    ],
+  ] as const) {
+    const { loop, post, store } = await setup(
+      t,
+      undefined,
+      fakePlan((next) => {
+        if (worked) next("thread/tokenUsage/updated", usage);
+        next("turn/completed", {
+          turn: {
+            status: "failed",
+            error: { message: secret, codexErrorInfo: info },
+          },
+        });
+      }),
+    );
+    const config = defaults();
+    config.models.mayor.provider = "codex";
+    config.models.mayor.model = "available-plan-model";
+    assert.equal((await post("settings", config)).statusCode, 200);
+    await loop.enqueue("town", "Hi");
+    await loop.tick();
+    assert.match(store.state.tasks[0].result!, text);
+    assert.ok(!JSON.stringify(store.state).includes(secret));
+    assert.equal(totals(store.state.events, "town").tokens > 0, worked);
+  }
+});
+test("A ChatGPT turn that never ends stops with its own message", async (t) => {
+  const { replyMs } = await import("../src/providers");
+  const plan = fakePlan(() => {});
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const reply = plan.adapter.chat({
+    system: "",
+    user: "Hi",
+    model: "available-plan-model",
+    max: 100,
+    signal: new AbortController().signal,
+  });
+  const outcome = assert.rejects(reply, /did not answer in time/);
+  await new Promise((done) => setImmediate(done));
+  t.mock.timers.tick(replyMs);
+  await outcome;
 });

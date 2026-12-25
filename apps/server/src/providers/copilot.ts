@@ -15,6 +15,7 @@ import {
   type Account,
 } from "./accounts";
 import { PlanError } from "./codex";
+import { replyMs } from "./index";
 
 /** Loaded on first use, so Croft starts without it. */
 async function sdk() {
@@ -264,14 +265,17 @@ export function copilot(home: string): Account {
             }
           });
           req.signal.throwIfAborted();
-          const message = await session.sendAndWait(prompt(req, tool), 110000);
+          const message = await session.sendAndWait(
+            prompt(req, tool),
+            replyMs - 10000,
+          );
           const text = message?.data.content || seen;
           if (!text || text.length > 100000)
             throw new PlanError("Copilot returned no usable answer.");
           return { text, usage: input + output ? { input, output } : null };
         },
         req.signal,
-        120000,
+        replyMs,
       ),
     ),
   };

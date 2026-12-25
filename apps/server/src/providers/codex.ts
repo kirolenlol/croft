@@ -4,6 +4,7 @@ import { mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { z } from "zod";
+import { replyMs } from "./index";
 import type { Adapter, Request, Emit, Tool } from "./index";
 import type { Rates } from "@croft/shared";
 import { runtimeRequire } from "../runtimes";
@@ -27,6 +28,20 @@ const failure = () =>
   new PlanError(
     "Codex could not complete the request. Check your ChatGPT connection, model and plan limits.",
   );
+/** Codex names why a turn failed. Its own message is never shown, because it can quote the request. */
+const refusals: Record<string, string> = {
+  usageLimitExceeded:
+    "Your ChatGPT plan limit is reached. Wait for it to reset or pick a lighter model.",
+  rateLimitExceeded:
+    "ChatGPT is limiting requests. Try again in a few minutes.",
+  serverOverloaded:
+    "This ChatGPT model is busy. Try again soon or pick another one.",
+  modelNotFound:
+    "Your ChatGPT plan does not include this model. Pick another one in Settings.",
+  unauthorized:
+    "Your ChatGPT sign-in has expired. Sign in again under Settings → Subscription.",
+  contextWindowExceeded: "This request is too long for the ChatGPT model.",
+};
 // Resolve the native executable supplied by the pinned official npm package.
 // Owning the process directly lets Pause stop it on Windows as well as POSIX.
 function native() {
@@ -215,12 +230,20 @@ export function subscription(home: string, spawnClient = launch) {
     }
     running.add(rpc);
     const close = () => rpc.stop();
-    const timer = setTimeout(close, ms);
+    let late = false;
+    const timer = setTimeout(() => {
+      late = true;
+      close();
+    }, ms);
     signal?.addEventListener("abort", close, { once: true });
     try {
       return await Promise.race([
         rpc.closed.then(() => {
-          throw failure();
+          throw late
+            ? new PlanError(
+                "ChatGPT did not answer in time. Try again or pick a faster model.",
+              )
+            : failure();
         }),
         (async () => {
           await rpc.call("initialize", {
@@ -396,15 +419,23 @@ export function subscription(home: string, spawnClient = launch) {
                 };
               }
               if (method === "turn/completed") {
-                if (
-                  z.object({ status: z.string() }).parse(p.turn).status !==
-                  "completed"
-                )
-                  throw failure();
+                const turn = z
+                  .object({
+                    status: z.string(),
+                    error: z.object({ codexErrorInfo: z.unknown() }).nullish(),
+                  })
+                  .parse(p.turn);
+                if (turn.status !== "completed") {
+                  const reason = refusals[String(turn.error?.codexErrorInfo)];
+                  // Nothing ran, so the budget is not charged.
+                  throw reason
+                    ? new PlanError(reason, !text && !usage)
+                    : failure();
+                }
                 resolve();
               }
-            } catch {
-              reject(failure());
+            } catch (error) {
+              reject(error instanceof PlanError ? error : failure());
             }
           });
         });
@@ -418,7 +449,7 @@ export function subscription(home: string, spawnClient = launch) {
         return { text: final || text, usage };
       },
       req.signal,
-      120000,
+      replyMs,
     );
   const adapter: Adapter = {
     chat: (req) => run(req),

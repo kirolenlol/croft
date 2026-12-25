@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { chunks, type Run, type Transport } from "./index";
+import { chunks, type Run, type Stop, type Transport } from "./index";
 const counts = z.object({
   input_tokens: z.number().nonnegative().optional(),
   output_tokens: z.number().nonnegative(),
@@ -30,6 +30,7 @@ export function anthropic(post: Transport): Run {
         model: req.model,
         system: req.system,
         max_tokens: req.max,
+        ...(req.effort && { output_config: { effort: req.effort } }),
         messages: [{ role: "user", content: req.user }],
         ...(tool && {
           tools: [
@@ -48,6 +49,7 @@ export function anthropic(post: Transport): Run {
     let text = "",
       input,
       output,
+      reason: Stop | undefined,
       finished = false;
     for await (const raw of emit
       ? chunks(response)
@@ -58,6 +60,8 @@ export function anthropic(post: Transport): Run {
       output = usage?.output_tokens ?? output;
       const stop = e.stop_reason ?? e.delta?.stop_reason;
       if (stop === "end_turn" || stop === "tool_use") finished = true;
+      if (stop === "max_tokens") reason = "length";
+      if (stop === "refusal") reason = "declined";
       if (e.type === "error") throw Error("Stream failed");
       const part =
         e.delta?.text ??
@@ -74,10 +78,12 @@ export function anthropic(post: Transport): Run {
       text += part;
       if (part) emit?.(part);
     }
+    if (tool && finished && !text) reason ??= "no-tool";
     return {
       text: finished ? text : "",
       usage:
         input !== undefined && output !== undefined ? { input, output } : null,
+      ...(reason && { stop: reason }),
     };
   };
 }
