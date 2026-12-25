@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { chunks, type Run, type Transport } from "./index";
+import { chunks, type Run, type Stop, type Transport } from "./index";
 const message = z.object({
   content: z.string().nullish(),
+  refusal: z.string().nullish(),
   tool_calls: z
     .array(z.object({ function: z.object({ arguments: z.string() }) }))
     .optional(),
@@ -30,6 +31,7 @@ export function openai(post: Transport, compat = false): Run {
         ...(compat
           ? { max_tokens: req.max }
           : { max_completion_tokens: req.max }),
+        ...(req.effort && { reasoning_effort: req.effort }),
         messages: [
           { role: "system", content: req.system },
           { role: "user", content: req.user },
@@ -54,6 +56,7 @@ export function openai(post: Transport, compat = false): Run {
     );
     let text = "",
       usage = null,
+      stop: Stop | undefined,
       finished = false;
     for await (const raw of emit
       ? chunks(response)
@@ -73,9 +76,13 @@ export function openai(post: Transport, compat = false): Run {
         choice?.finish_reason === "tool_calls"
       )
         finished = true;
+      if (choice?.finish_reason === "length") stop = "length";
+      if (choice?.finish_reason === "content_filter" || m?.refusal)
+        stop = "declined";
       text += part;
       if (part) emit?.(part);
     }
-    return { text: finished ? text : "", usage };
+    if (tool && finished && !text) stop ??= "no-tool";
+    return { text: finished ? text : "", usage, ...(stop && { stop }) };
   };
 }

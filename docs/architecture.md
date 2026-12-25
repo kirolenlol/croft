@@ -31,7 +31,7 @@ The settings projection stores the roster, permissions, models and caps. Replay 
 
 Each model step uses one provider. Explicit local commands for payment, publishing and inspection run through the operations policy without a model call. The server checks the role’s access level and records a reservation before dispatch. ChatGPT plan requests use an isolated Codex app server over stdio, authenticate via account/read, and run in a fresh ephemeral thread without an attached environment. Only Croft validates and commits structured actions. API and local requests use the Anthropic or OpenAI-compatible transport. The in-process scheduler serializes calls.
 
-Copilot uses the official SDK in empty mode. Qwen Code runs in safe mode over ACP. Both deny independent tool execution. OpenRouter browser authorization exchanges an OAuth code for a credential in the encrypted vault. Plan-key providers use fixed endpoints and token-only accounting.
+Copilot uses the official SDK with its tools, hooks, skills, memory and telemetry turned off. Qwen Code runs in safe mode over ACP. Both deny independent tool execution. OpenRouter browser authorization exchanges an OAuth code for a credential in the encrypted vault. Plan-key providers use fixed endpoints and token-only accounting.
 
 ## Persistence
 

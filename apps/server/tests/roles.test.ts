@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defaults, roster, type Agent, type Task } from "@croft/shared";
+import {
+  defaults,
+  roster,
+  type Agent,
+  type State,
+  type Task,
+} from "@croft/shared";
 import { randomUUID } from "node:crypto";
 import { setup, fakeKey, openReply, route, file } from "./helpers";
 import { recall } from "../src/memory";
-import { delegate } from "../src/registry";
+import { delegate, instruction } from "../src/registry";
 import { build } from "../src/app";
 test("A cloned role can receive and delegate work across three providers, without cycles", async (t) => {
   const custom: Agent = `custom-${randomUUID()}`;
@@ -54,6 +60,41 @@ test("A cloned role can receive and delegate work across three providers, withou
   } finally {
     await reopened.app.close();
   }
+});
+test("The Mayor hands over work to keep as a file, but only to a villager who can deliver it", () => {
+  const task: Task = {
+    id: "x",
+    title: "Write a hello-world Python script",
+    channel: "town",
+    owner: "mayor",
+    status: "Todo",
+    steps: 0,
+  };
+  const ask = (...connected: Agent[]) => {
+    const config = defaults();
+    for (const id of connected) config.models[id].provider = "openai";
+    const { system, tool } = instruction(task, { config } as State);
+    return {
+      system,
+      assigns: JSON.stringify(tool?.schema).includes('"assign"'),
+    };
+  };
+  const both = ask("mayor", "coder", "secondary");
+  assert.match(both.system, /choose action assign with target coder\./);
+  assert.match(both.system, /hand it over even when it is tiny/);
+  assert.ok(both.assigns);
+  assert.match(
+    ask("mayor", "secondary").system,
+    /assign with target secondary\./,
+  );
+  // The Banker can take questions, but has no way to deliver a file.
+  const banker = ask("mayor", "banker");
+  assert.ok(banker.assigns);
+  assert.doesNotMatch(banker.system, /only download/);
+  // Alone, the Mayor finishes the work instead of choosing a villager who is still on the demo.
+  const alone = ask("mayor");
+  assert.equal(alone.assigns, false);
+  assert.match(alone.system, /if you can finish/);
 });
 test("Roles cannot impersonate a default role or grant the Banker file permissions", async (t) => {
   const { post } = await setup(t);

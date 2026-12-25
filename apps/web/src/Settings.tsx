@@ -140,6 +140,12 @@ export function Settings({
       });
       list((prev) => ({ ...prev, [api]: models }));
       edit("");
+      if (api === "ollama" && !models.length) {
+        error(
+          "Ollama is running but has no models yet. Download one with ollama pull, then load models again.",
+        );
+        return;
+      }
       if (family && isPlanKey(api)) {
         const matches = matching(models);
         if (!matches.length) {

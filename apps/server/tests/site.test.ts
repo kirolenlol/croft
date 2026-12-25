@@ -118,3 +118,53 @@ test("Approved local website opens a draft and submits a preview without secrets
   });
   assert.ok(!store.state.tasks[0].project);
 });
+test("A website build by API key fits the default limits, even with a long request and a second round", async (t) => {
+  const site = {
+    html: draft.html + "Plan a trip. ".repeat(160),
+    css: ".card{color:red;margin:0}\n".repeat(75),
+    js: 'console.log("planned trip");\n'.repeat(290),
+  };
+  const message = "One clear finding about the page. ".repeat(43);
+  const replies: object[] = [
+    {},
+    {},
+    { ...site, js: site.js + "(" },
+    { approved: true },
+    site,
+    { approved: true },
+  ];
+  const { loop, store, post } = await setup(t, async (url, init) => {
+    if (String(url).endsWith("/models")) return Response.json({ data: [] });
+    const args = JSON.stringify({ message, ...replies.shift() });
+    return Response.json({
+      choices: [
+        {
+          finish_reason: "tool_calls",
+          message: { tool_calls: [{ function: { arguments: args } }] },
+        },
+      ],
+      // Four characters a token in, three out, plus hidden thinking.
+      usage: {
+        prompt_tokens: Math.ceil(String(init?.body).length / 4),
+        completion_tokens: Math.ceil(args.length / 3) + 1500,
+      },
+    });
+  });
+  await post("models", { provider: "openai", key: fakeKey });
+  const config = defaults();
+  for (const model of Object.values(config.models)) {
+    model.provider = "openai";
+    model.model = "fixture";
+  }
+  await post("settings", config);
+  await loop.enqueue(
+    "town",
+    "Build a website about travel. " + "It should help. ".repeat(150),
+  );
+  for (let i = 0; i < 6; i++) await loop.tick();
+  assert.equal(
+    store.state.tasks[0].status,
+    "Done",
+    store.state.tasks[0].result,
+  );
+});

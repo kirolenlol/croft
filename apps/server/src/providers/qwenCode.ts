@@ -11,6 +11,7 @@ import {
   type Account,
 } from "./accounts";
 import { rpcConnection, PlanError, type Connection } from "./codex";
+import { replyMs } from "./index";
 
 const failure = () =>
   new PlanError(
@@ -239,7 +240,7 @@ export function qwenCode(home: string, launch = qwenLaunch): Account {
           };
         },
         req.signal,
-        120000,
+        replyMs,
       );
     }),
   };

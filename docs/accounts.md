@@ -48,10 +48,10 @@ Sign out in the corresponding subscription panel. **Forget saved key** removes a
 2. Open **Settings → API & local**, choose a provider and the desired roles, paste the key, then select **Connect & load models**. This saves the encrypted key immediately.
 3. Select a chat model from the list or enter its ID. Change a single villager later via the sliders in **Villagers**. Try **Prefer JSON tools** for models without native tool support.
 4. Set input and output prices per million tokens using [OpenAI pricing](https://openai.com/api/pricing/) or [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing). The initial $3 and $15 values are editable example rates. Check limits for **Whole town**, **Mayor** and **Primary Coder**, then **Save settings**.
-5. Send the hello-world request again. The cost display uses the configured rates and reported usage. Providers may charge for requests you interrupt.
+5. Send the hello-world request again. The cost display uses the configured rates and reported usage. One reply can use up to 8,192 output tokens, or 12,000 for website code, including the model’s hidden thinking. Croft asks for little thinking where the provider supports that. Providers may charge for requests you interrupt.
 
 Alternatively copy `.env.example` to `.env` and set a key there. Leave the key field empty when loading models. A key saved through Settings takes precedence.
 
 ## API and local options
 
-Choose OpenAI, Anthropic, xAI, Gemini, DeepSeek, Qwen, Kimi or OpenRouter. The Qwen option uses the international endpoint. For local Ollama, start the model server at `127.0.0.1:11434`, choose **Ollama** and load models. For a trusted custom server set CROFT_COMPATIBLE_URL (including the API version path) and optionally COMPATIBLE_API_KEY in .env, restart Croft and select **OpenAI-compatible**. Only HTTPS and loopback HTTP are supported for custom servers.
+Choose OpenAI, Anthropic, xAI, Gemini, DeepSeek, Qwen, Kimi or OpenRouter. The Qwen option uses the international endpoint. For local Ollama, start the model server at `127.0.0.1:11434`, download a model with `ollama pull` and its name from the [Ollama library](https://ollama.com/library), then choose **Ollama** and load models. For a trusted custom server set CROFT_COMPATIBLE_URL (including the API version path) and optionally COMPATIBLE_API_KEY in .env, restart Croft and select **OpenAI-compatible**. Only HTTPS and loopback HTTP are supported for custom servers.
