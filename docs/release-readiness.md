@@ -6,7 +6,7 @@ Croft can go public once the gates under **Before going public** in release.md p
 
 - Pull request checks on the final commit
 - The 72-hour endurance test
-- Disconnecting a real account. Real work and cancelling have passed with ChatGPT and GitHub Copilot.
+- Disconnecting a real account. Real work and cancelling have passed with ChatGPT, GitHub Copilot and a local Ollama model.
 
 Every other open item can follow after launch, because it covers an optional feature that is off by default or an extra check by hand.
 
@@ -56,7 +56,7 @@ Every other open item can follow after launch, because it covers an optional fea
 
 ## 5. Accounts, phone and external services
 
-These are **Open**, except that real work and cancelling have passed with a ChatGPT plan and GitHub Copilot Free. The automated tests simulate every external service. Only ChatGPT and one other provider are needed before going public.
+These are **Open**, except that real work and cancelling have passed with a ChatGPT plan, GitHub Copilot Free and `gemma4:26b` on Ollama. With the local model, all six test requests for a file reached a coder. The Mayor answered two of four questions itself and passed the other two on. The automated tests simulate every external service. Only ChatGPT and one other provider are needed before going public.
 
 - Each advertised sign-in with authorized test accounts: ChatGPT (Codex), GitHub Copilot, Qwen Code, OpenRouter OAuth and each API key provider. Include quota exhaustion, cancellation and disconnection.
 - Notion sync and Tailscale remote access on a physical phone. Telegram bridge.
