@@ -104,14 +104,32 @@ test("An empty page does not hide later models, and a list without an end stops"
     Response.json(list.shift()),
   );
   assert.deepEqual(await gap.listModels(), ["a", "c"]);
-  for (const data of [[], [{ id: "a" }]]) {
-    let pages = 0;
-    const endless = adapter("anthropic", fakeKey, async () => {
-      if (++pages > 100) throw Error("Endless list");
-      return Response.json({ data, has_more: true, last_id: "a" });
+  let pages = 0;
+  const long = adapter("anthropic", fakeKey, async () =>
+    Response.json({
+      data: [{ id: "m" + ++pages }],
+      has_more: pages < 60,
+      last_id: "m" + pages,
+    }),
+  );
+  assert.equal((await long.listModels()).length, 60);
+  // Asking twice for the same page brings nothing new.
+  pages = 0;
+  const stuck = adapter("anthropic", fakeKey, async () => {
+    if (++pages > 2) return new Response("Too many requests", { status: 429 });
+    return Response.json({
+      data: pages === 1 ? [{ id: "a" }] : [],
+      has_more: true,
+      last_id: "a",
     });
-    assert.equal((await endless.listModels()).length, data.length);
-  }
+  });
+  assert.deepEqual(await stuck.listModels(), ["a"]);
+  pages = 0;
+  const endless = adapter("anthropic", fakeKey, async () => {
+    if (++pages > 1000) throw Error("Endless list");
+    return Response.json({ data: [], has_more: true, last_id: "p" + pages });
+  });
+  assert.deepEqual(await endless.listModels(), []);
 });
 test("Provider errors never include the raw error body", async () => {
   const api = adapter(

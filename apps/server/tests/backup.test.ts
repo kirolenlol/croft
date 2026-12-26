@@ -8,6 +8,8 @@ import { build } from "../src/app";
 import { snapshot } from "../src/backup";
 import { openDatabase, schemaVersion, transaction } from "../src/database";
 import { openStore } from "../src/store";
+import { delivery } from "../src/policy";
+import { workspace } from "../src/workspace";
 test("Backup and restore preserve artifacts, exclude secrets, pause work and reject overwrite", async (t) => {
   const home = temp(t),
     save = join(home, "save"),
@@ -179,4 +181,32 @@ test("A town opens while its database is busy or its memory index cannot be save
   await (await openStore(home)).close();
   const saved = db.prepare("SELECT count(*) AS n FROM embeddings").get();
   assert.ok(Number(saved?.n) > 0);
+});
+test("The longest file a model may deliver can be read and backed up in any language", async (t) => {
+  const home = temp(t),
+    save = join(home, "save");
+  const { app, loop, store } = await build(home);
+  await loop.enqueue("town", sample);
+  await loop.tick();
+  await loop.tick();
+  const [task] = store.state.tasks;
+  const contents = delivery.parse({
+    name: "novel.txt",
+    contents: "語".repeat(100000),
+    message: "Done",
+  }).contents;
+  workspace(home).write(task.id, "novel.txt", contents);
+  await store.append({
+    at: Date.now(),
+    kind: "file",
+    actor: "coder",
+    text: "",
+    task: { ...task, file: "novel.txt" },
+  });
+  await app.close();
+  await snapshot(home, save, false);
+  assert.equal(
+    workspace(save).read(task.id, "novel.txt").toString("utf8"),
+    contents,
+  );
 });

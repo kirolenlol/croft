@@ -72,16 +72,21 @@ export function vault(home: string, env: NodeJS.ProcessEnv) {
       d.final(),
     ]).toString();
   }
-  const get = (id: Provider) => read(id, id.toUpperCase() + "_API_KEY");
+  const keyEnv = (id: Provider) => id.toUpperCase() + "_API_KEY";
+  const get = (id: Provider) => read(id, keyEnv(id));
   const secret = (id: SecretId) => read(id, secretEnv[id]);
   function containsSecret(value: string) {
-    const secrets = (Object.keys(secretEnv) as SecretId[]).map(secret);
+    // A saved key hides the one in the environment, which still works.
+    const known = [
+      ...providers.flatMap((p) => [get(p), env[keyEnv(p)]?.trim()]),
+      ...(Object.keys(secretEnv) as SecretId[]).flatMap((id) => [
+        secret(id),
+        env[secretEnv[id]]?.trim(),
+      ]),
+      ...own,
+    ];
     return (
-      providers.some((p) => {
-        const key = get(p);
-        return !!key && value.includes(key);
-      }) ||
-      [...secrets, ...own].some((key) => !!key && value.includes(key)) ||
+      known.some((key) => !!key && value.includes(key)) ||
       /\b(?:rk|sk)_(?:live|test)_[a-zA-Z0-9]+|discord\.com\/api\/webhooks\//i.test(
         value,
       ) ||

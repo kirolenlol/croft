@@ -479,3 +479,16 @@ test("The secret filter covers the key that opens the vault", (t) => {
   assert.ok(keys.containsSecret("Save this: " + own));
   assert.equal(keys.containsSecret("Save this: my shopping list"), false);
 });
+test("The secret filter still covers a key from .env after another one was saved", (t) => {
+  const keys = vault(temp(t), {
+    GEMINI_API_KEY: "example-first-model-key",
+    TELEGRAM_BOT_TOKEN: "example-first-bot-token",
+  });
+  keys.set("gemini", "example-second-model-key");
+  keys.setSecret("telegram", "example-second-bot-token");
+  assert.equal(keys.get("gemini"), "example-second-model-key");
+  for (const key of ["first-model-key", "second-model-key"])
+    assert.ok(keys.containsSecret("Save example-" + key));
+  for (const token of ["first-bot-token", "second-bot-token"])
+    assert.ok(keys.containsSecret("Save example-" + token));
+});

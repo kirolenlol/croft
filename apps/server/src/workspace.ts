@@ -28,7 +28,8 @@ export function workspace(home: string) {
     read(id: string, name: string) {
       const file = path(id, name),
         info = lstatSync(file);
-      if (!info.isFile() || info.nlink !== 1 || info.size > 200000)
+      // A delivery has up to 100,000 characters, and one can take three bytes.
+      if (!info.isFile() || info.nlink !== 1 || info.size > 300000)
         throw Error("Unsafe file");
       return readFileSync(file);
     },
