@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   defaults,
@@ -144,7 +144,9 @@ test("Copilot sign-in uses secure storage, keeps one account, explains a refusal
     supportsInference: true,
   });
   let saved: ReturnType<typeof account>[] = [],
-    end: object = {};
+    end: object = {},
+    waitForCode: Promise<void> | undefined,
+    waitForList: Promise<void> | undefined;
   const modes: string[] = [],
     sessions: object[] = [],
     updates: object[] = [];
@@ -176,7 +178,10 @@ test("Copilot sign-in uses secure storage, keeps one account, explains a refusal
     }
     rpc = {
       account: {
-        list: async () => [...saved],
+        list: async () => {
+          await waitForList;
+          return [...saved];
+        },
         logout: async ({ accountId }: { accountId: string }) => {
           saved = saved.filter((a) => a.accountId !== accountId);
         },
@@ -184,12 +189,14 @@ test("Copilot sign-in uses secure storage, keeps one account, explains a refusal
           steps: 0,
           begin: async () => ({ flowId: "flow" }),
           async advance() {
-            if (!this.steps++)
+            if (!this.steps++) {
+              await waitForCode;
               return {
                 kind: "device-code",
                 userCode: "TEST-1234",
                 verificationUri: "https://github.com/login/device",
               };
+            }
             if ("account" in end) saved.push(end.account as (typeof saved)[0]);
             return end;
           },
@@ -231,6 +238,37 @@ test("Copilot sign-in uses secure storage, keeps one account, explains a refusal
     assert.deepEqual(status.models, ["fixture-model"]);
     assert.deepEqual(saved, [account(login)]);
   }
+  // Two tabs can ask for a code at the same moment. Only the newest one counts.
+  end = { kind: "completed", account: account("third") };
+  const [older, newer] = await Promise.allSettled([town.start(), town.start()]);
+  assert.equal(older.status, "rejected");
+  assert.equal(newer.status, "fulfilled");
+  while ((await town.status()).pending)
+    await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(saved, [account("third")]);
+  const soon = () => new Promise((r) => setTimeout(r, 20));
+  let release = () => {};
+  // A replaced sign-in gets its code late. It must not wait for GitHub again.
+  waitForCode = new Promise((done) => (release = done));
+  const late = assert.rejects(town.start(), /Could not sign in/);
+  await soon();
+  waitForCode = undefined;
+  await signIn({ kind: "completed", account: account("fourth") });
+  await late;
+  release();
+  await soon();
+  assert.equal((await town.status()).pending, false);
+  // Cancelled while the older accounts are being removed.
+  waitForList = new Promise((done) => (release = done));
+  end = { kind: "completed", account: account("fifth") };
+  await town.start();
+  await soon();
+  town.cancel();
+  waitForList = undefined;
+  release();
+  await soon();
+  assert.equal((await town.status()).connected, false);
+  await signIn({ kind: "completed", account: account("third") });
   await town.adapter.chat({
     model: "fixture-model",
     system: "s",
@@ -418,4 +456,39 @@ test("A catalog echoing the new provider key cannot expose or save that key", as
   assert.ok(!result.body.includes(fakeKey));
   assert.ok(!JSON.stringify(store.state).includes(fakeKey));
   assert.equal(vault(home, {}).get("openai"), "");
+});
+test("The secret filter covers the key that opens the vault", (t) => {
+  const master = randomBytes(32);
+  for (const typed of [
+    master.toString("base64"),
+    master.toString("base64url"),
+  ]) {
+    const keys = vault(temp(t), { CROFT_MASTER_KEY: typed });
+    assert.ok(keys.containsSecret("Save this: " + typed));
+  }
+  // Typed in one form and shared in another.
+  const padded = Buffer.alloc(32, 255).toString("base64url") + "=";
+  assert.ok(
+    vault(temp(t), { CROFT_MASTER_KEY: padded }).containsSecret(
+      "Save this: " + padded.slice(0, -1),
+    ),
+  );
+  const home = temp(t),
+    keys = vault(home, {}),
+    own = readFileSync(join(home, "master.key")).toString("base64");
+  assert.ok(keys.containsSecret("Save this: " + own));
+  assert.equal(keys.containsSecret("Save this: my shopping list"), false);
+});
+test("The secret filter still covers a key from .env after another one was saved", (t) => {
+  const keys = vault(temp(t), {
+    GEMINI_API_KEY: "example-first-model-key",
+    TELEGRAM_BOT_TOKEN: "example-first-bot-token",
+  });
+  keys.set("gemini", "example-second-model-key");
+  keys.setSecret("telegram", "example-second-bot-token");
+  assert.equal(keys.get("gemini"), "example-second-model-key");
+  for (const key of ["first-model-key", "second-model-key"])
+    assert.ok(keys.containsSecret("Save example-" + key));
+  for (const token of ["first-bot-token", "second-bot-token"])
+    assert.ok(keys.containsSecret("Save example-" + token));
 });

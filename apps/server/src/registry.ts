@@ -103,8 +103,9 @@ export function ready(
     (isRuntime(m.provider) || !needsKey(m.provider) || !!key(m.provider))
   );
 }
-/** The owner before the Task Killer took the task. */
+/** The owner before the Task Killer took the task. A private chat stays with its own villager. */
 export function origin(task: Task): Agent {
+  if (task.channel !== "town") return task.channel;
   return task.owner === "postmaster"
     ? (task.trail?.at(-1) ?? "mayor")
     : task.owner;

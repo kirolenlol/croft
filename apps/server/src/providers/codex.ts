@@ -137,6 +137,8 @@ export function rpcConnection(
   const stop = () => {
     child.stdin.end();
     child.kill();
+    // macOS and Linux let a stuck process ignore that, and Pause waits for it to end.
+    setTimeout(() => child.kill("SIGKILL"), 5000).unref();
   };
   child.stdin.on("error", () => child.kill());
   const closed = new Promise<void>((done) => {
@@ -212,6 +214,7 @@ const page = z.object({
 });
 export function subscription(home: string, spawnClient = launch) {
   let login: Connection | undefined;
+  let attempt = 0;
   const running = new Set<Connection>();
   async function use<T>(
     work: (rpc: Connection) => Promise<T>,
@@ -305,6 +308,7 @@ export function subscription(home: string, spawnClient = launch) {
   }
   async function start() {
     cancel();
+    const mine = attempt;
     return use(async (rpc) => {
       const result = z
         .object({ authUrl: z.string().url() })
@@ -317,6 +321,8 @@ export function subscription(home: string, spawnClient = launch) {
         )
       )
         throw failure();
+      // It may have been cancelled or replaced while ChatGPT answered.
+      if (mine !== attempt) throw failure();
       login = rpc;
       const timeout = setTimeout(() => rpc.stop(), 300000);
       rpc.listen((method) => {
@@ -331,6 +337,7 @@ export function subscription(home: string, spawnClient = launch) {
     });
   }
   function cancel() {
+    attempt++;
     login?.stop();
     login = undefined;
   }

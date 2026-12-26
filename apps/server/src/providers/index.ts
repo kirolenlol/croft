@@ -223,7 +223,10 @@ export function adapter(
         });
       const models: string[] = [];
       let route = "/models";
-      while (route) {
+      // Some lists promise more pages forever, or repeat one.
+      const asked = new Set<string>();
+      while (route && !asked.has(route) && asked.size < 500) {
+        asked.add(route);
         const result = z
           .object({
             data: z.array(

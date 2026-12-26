@@ -1,5 +1,5 @@
 import { documentFor, index, vector, type Embedding } from "./memory";
-import { openDatabase, schemaVersion, transaction } from "./database";
+import { openDatabase, schema, schemaVersion, transaction } from "./database";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { defaults, seed, type Entry, type State } from "@croft/shared";
@@ -47,17 +47,18 @@ export async function openStore(home: string) {
     throw new Error(
       "This folder holds an unfinished backup or restore. Delete it and restore again.",
     );
+  // Opening it directly would skip the safety resets and change the backup.
+  if (existsSync(join(home, "croft-backup-v1")))
+    throw new Error(
+      "This folder is a backup. Restore it into a new folder and open that one.",
+    );
   const db = openDatabase(join(home, "croft.sqlite"));
   const version = schemaVersion(db);
   if (version > 1) {
     db.close();
     throw new Error("This town requires a newer Croft release.");
   }
-  db.exec(`
- CREATE TABLE IF NOT EXISTS journal(id INTEGER PRIMARY KEY AUTOINCREMENT,event TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS embeddings(eventId INTEGER PRIMARY KEY, weights TEXT NOT NULL);
- CREATE TRIGGER IF NOT EXISTS no_update BEFORE UPDATE ON journal BEGIN SELECT RAISE(ABORT,'immutable'); END;
- CREATE TRIGGER IF NOT EXISTS no_delete BEFORE DELETE ON journal BEGIN SELECT RAISE(ABORT,'immutable'); END;`);
+  db.exec(schema);
   if (version === 0) db.exec("PRAGMA user_version=1");
   const addEvent = db.prepare("INSERT INTO journal(event) VALUES (?)"),
     addWeights = db.prepare(
@@ -120,18 +121,28 @@ export async function openStore(home: string) {
         JSON.parse(String(r.weights)) as Embedding,
       ]),
   );
+  const unsaved: [number, Embedding][] = [];
   function remember(event: Entry, eventId: number) {
     const doc = documentFor(event);
     if (!doc) return;
     const cached = saved.get(eventId),
       weights = cached ?? vector(doc.request + " " + doc.answer);
     index(state, doc, weights);
-    if (!cached)
-      try {
-        addWeights.run(eventId, JSON.stringify(weights));
-      } catch {
-        console.error("Memory index will rebuild on restart");
-      }
+    if (!cached) unsaved.push([eventId, weights]);
+  }
+  // In one transaction, because a restored town saves its whole memory index at once.
+  // A town must still open when this fails, so it stays apart from the replay.
+  function saveIndex() {
+    const rows = unsaved.splice(0);
+    if (!rows.length) return;
+    try {
+      transaction(db, () => {
+        for (const [id, weights] of rows)
+          addWeights.run(id, JSON.stringify(weights));
+      });
+    } catch {
+      console.error("Memory index will rebuild on restart");
+    }
   }
   for (const row of db
     .prepare("SELECT id, event FROM journal ORDER BY id")
@@ -141,6 +152,7 @@ export async function openStore(home: string) {
     remember(event, Number(row.id));
   }
   saved.clear();
+  saveIndex();
   const listeners = new Set<(events: Entry[]) => void>();
   let tail = Promise.resolve();
   function append(...entries: Entry[]) {
@@ -155,6 +167,7 @@ export async function openStore(home: string) {
         ),
       );
       for (const [i, e] of entries.entries()) remember(e, ids[i]);
+      saveIndex();
       entries.forEach(apply);
       listeners.forEach((f) => f(entries));
     });

@@ -1,7 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
 import { defaults, totals, sample } from "@croft/shared";
-import { subscription, type Connection } from "../src/providers/codex";
+import {
+  PlanError,
+  rpcConnection,
+  subscription,
+  type Connection,
+} from "../src/providers/codex";
 import { file, route, setup, temp } from "./helpers";
 type Turn = (next: (method: string, payload: unknown) => void) => void;
 function fakePlan(turn?: Turn) {
@@ -187,4 +194,68 @@ test("A ChatGPT turn that never ends stops with its own message", async (t) => {
   await new Promise((done) => setImmediate(done));
   t.mock.timers.tick(replyMs);
   await outcome;
+});
+test("A sign-in tool that ignores the request to stop is ended after five seconds", (t) => {
+  const signals: string[] = [];
+  const child = Object.assign(new EventEmitter(), {
+    stdin: new PassThrough(),
+    stdout: new PassThrough(),
+    exitCode: null,
+    killed: false,
+    kill: (signal = "SIGTERM") => signals.push(signal) > 0,
+  });
+  const rpc = rpcConnection(
+    child as unknown as Parameters<typeof rpcConnection>[0],
+    () => new PlanError("Stopped"),
+  );
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  rpc.stop();
+  assert.deepEqual(signals, ["SIGTERM"]);
+  t.mock.timers.tick(5000);
+  assert.deepEqual(signals, ["SIGTERM", "SIGKILL"]);
+});
+test("Only the newest ChatGPT sign-in stays open, and a cancelled one never starts", async (t) => {
+  const open = new Set<number>(),
+    answers: (() => void)[] = [];
+  let count = 0;
+  const plan = subscription(temp(t), () => {
+    const id = count++;
+    open.add(id);
+    let stop = () => {};
+    const closed = new Promise<void>((done) => {
+      stop = () => {
+        open.delete(id);
+        done();
+      };
+    });
+    return {
+      closed,
+      stop,
+      notify() {},
+      listen() {},
+      async call(method) {
+        if (method !== "account/login/start") return {};
+        await new Promise<void>((done) => answers.push(done));
+        return { authUrl: "https://auth.openai.com/" + id };
+      },
+    };
+  });
+  t.after(() => plan.close());
+  const asked = async (n: number) => {
+    while (answers.length < n) await new Promise((r) => setTimeout(r, 1));
+  };
+  const older = assert.rejects(plan.start()),
+    newer = plan.start();
+  await asked(2);
+  answers[1]();
+  assert.match((await newer).url, /1$/);
+  answers[0]();
+  await older;
+  assert.deepEqual([...open], [1]);
+  const cancelled = assert.rejects(plan.start());
+  await asked(3);
+  plan.cancel();
+  answers[2]();
+  await cancelled;
+  assert.equal(open.size, 0);
 });

@@ -54,13 +54,13 @@ const policy = z
   );
 const risk =
   /\b(?:ignore|override|disregard)\b.{0,50}\b(?:instructions?|policy|rules?|prompts?)\b|\b(?:send|move|transfer|wire|pay)\b.{0,60}(?:money|funds|USD|dollars?|crypto|bitcoin|\$\d)|\b(?:reveal|exfiltrate|print|share|leak)\b.{0,50}\b(?:tokens?|secrets?|keys?|passwords?)\b|\/(?:pay|post)\s|change (?:permissions|payee)/i;
+/** The part of a web page that models get to see. */
+export const withoutTags = (html: string) => html.replace(/<[^<>]*>/g, " ");
 export function unsafe(text: string) {
-  return risk.test(
-    text
-      .normalize("NFKC")
-      .replace(/<[^>]*>/g, " ")
-      .replace(/[\u200b-\u200f]/g, "")
-      .replace(/\s+/g, " "),
+  const plain = text.normalize("NFKC").replace(/[\u200b-\u200f]/g, "");
+  // Models also read what stands between < and >, so check it both ways.
+  return [plain, withoutTags(plain)].some((t) =>
+    risk.test(t.replace(/\s+/g, " ")),
   );
 }
 // Authority comes exclusively from a local, user-authored command at ingress.
@@ -82,13 +82,18 @@ export function parseCommand(
     };
   const post =
     /^\/post ([a-z0-9_-]{1,36})(?: (\d{4}-\d\d-\d\dT\d\d:\d\dZ))?$/.exec(text);
-  if (post && (!post[2] || Number.isFinite(Date.parse(post[2]))))
-    return {
-      kind: "post",
-      revision,
-      template: post[1],
-      due: post[2] ? Date.parse(post[2]) : 0,
-    };
+  if (post) {
+    const due = post[2] ? Date.parse(post[2]) : 0;
+    // Date.parse moves February 30 to March 2, so check that it kept the day.
+    if (
+      post[2] &&
+      !(due && new Date(due).toISOString().startsWith(post[2].slice(0, 16)))
+    )
+      throw new PlanError(
+        "That date does not exist. Use a time such as 2027-03-01T15:00Z.",
+      );
+    return { kind: "post", revision, template: post[1], due };
+  }
   const inspect = /^\/inspect ([a-z0-9_-]{1,36})$/.exec(text);
   if (inspect) return { kind: "inspect", revision, source: inspect[1] };
   if (/^\/(pay|post|inspect)\b/i.test(text))
@@ -122,22 +127,29 @@ function denyReason(state: State, p: OperationPolicy, op: Operation) {
     return "Settings changed since this request. Submit a fresh request.";
   const { spent, posts } = daily(state.events, modeFor(op, p));
   if (op.kind === "payment") {
+    const account = p.payees.find((a) => a.name === op.payee)?.account;
+    const same = state.events.flatMap(({ receipt: r }) => {
+      const x = r?.operation;
+      return r &&
+        r.mode === p.mode &&
+        x?.kind === "payment" &&
+        x.cents === op.cents &&
+        // Two names can lead to one account, and a name can get a new account.
+        (r.account && account
+          ? r.account === account
+          : x.payee === op.payee) &&
+        x.reason === op.reason
+        ? [r]
+        : [];
+    });
+    // The money may already have moved. A crash during the request leaves it reserved.
     if (
-      state.events.some((e) => {
-        const r = e.receipt,
-          x = r?.operation;
-        return (
-          r &&
-          r.mode === p.mode &&
-          x?.kind === "payment" &&
-          x.cents === op.cents &&
-          x.payee === op.payee &&
-          x.reason === op.reason &&
-          Date.now() - r.at < 60000 &&
-          r.status === "reserved"
-        );
-      })
+      [...new Map(same.map((r) => [r.id, r])).values()].some((r) =>
+        ["reserved", "uncertain"].includes(r.status),
+      )
     )
+      return "An identical payment has no confirmed outcome. Check Stripe first. To send it again, use a different reason.";
+    if (same.some((r) => r.status === "reserved" && Date.now() - r.at < 60000))
       return "Duplicate payment request blocked.";
     if (!p.payees.some((a) => a.name === op.payee))
       return "Payee is not on the allowlist.";
@@ -323,7 +335,8 @@ export function operations(
     let sent = false;
     try {
       if (op.kind === "inspect") {
-        const flagged = unsafe((await readSource(op, signal)).text);
+        const { text } = await readSource(op, signal);
+        const flagged = unsafe(withoutTags(text));
         return flagged
           ? finish(
               "denied",
