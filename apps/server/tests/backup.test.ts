@@ -7,6 +7,7 @@ import { temp } from "./helpers";
 import { build } from "../src/app";
 import { snapshot } from "../src/backup";
 import { openDatabase, schemaVersion, transaction } from "../src/database";
+import { openStore } from "../src/store";
 test("Backup and restore preserve artifacts, exclude secrets, pause work and reject overwrite", async (t) => {
   const home = temp(t),
     save = join(home, "save"),
@@ -36,7 +37,6 @@ test("Long idle periods never create calls or journal noise", async (t) => {
   assert.equal(store.state.events.length, n);
 });
 test("Opening a town upgrades an unversioned journal and refuses a newer schema", async (t) => {
-  const { openStore } = await import("../src/store");
   const home = temp(t);
   const db = openDatabase(join(home, "croft.sqlite"));
   t.after(() => db.close());
@@ -71,7 +71,6 @@ test("A failed restore leaves no startable town behind, and newer schemas are re
   await assert.rejects(snapshot(home, join(home, "newer"), false), /newer/);
 });
 test("A failed write leaves no partial entries, and the journal stays append-only", async (t) => {
-  const { openStore } = await import("../src/store");
   const home = temp(t);
   await (await openStore(home)).close();
   const db = openDatabase(join(home, "croft.sqlite"));
@@ -129,4 +128,55 @@ test("A backup copies files byte for byte and cannot be opened as a town", async
   await snapshot(home, save, false);
   assert.deepEqual(readFileSync(join(save, file)), bytes);
   await assert.rejects(build(save), /backup/);
+});
+test("A backup with a damaged task record is refused", async (t) => {
+  const home = temp(t),
+    save = join(home, "save"),
+    target = join(home, "restored");
+  const { app, loop } = await build(home);
+  await loop.enqueue("town", "Hello");
+  await app.close();
+  await snapshot(home, save, false);
+  const db = openDatabase(join(save, "croft.sqlite"));
+  const row = db
+    .prepare("SELECT id, event FROM journal WHERE event LIKE '%Hello%'")
+    .get()!;
+  // Two lists are never equal, so a cancelled copy would not replace this task.
+  const entry = JSON.parse(String(row.event));
+  entry.task.id = [entry.task.id];
+  db.exec("DROP TRIGGER no_update");
+  db.prepare("UPDATE journal SET event=? WHERE id=?").run(
+    JSON.stringify(entry),
+    row.id,
+  );
+  db.close();
+  await assert.rejects(snapshot(save, target, true), /damaged/);
+  assert.equal(existsSync(target), false);
+});
+test("A town opens while its database is busy or its memory index cannot be saved", async (t) => {
+  const home = temp(t),
+    { app, loop } = await build(home);
+  await loop.enqueue("town", sample);
+  await loop.tick();
+  await loop.tick();
+  await app.close();
+  const db = openDatabase(join(home, "croft.sqlite"));
+  t.after(() => db.close());
+  // A virus scanner or a copy tool can hold the file for a while.
+  db.exec("BEGIN IMMEDIATE");
+  const busy = await openStore(home);
+  assert.equal(busy.state.tasks[0].status, "Done");
+  await busy.close();
+  // SQLite ends the whole transaction when the disk is full.
+  db.exec(
+    "DELETE FROM embeddings; CREATE TRIGGER full BEFORE INSERT ON embeddings BEGIN SELECT RAISE(ROLLBACK, 'full'); END; COMMIT",
+  );
+  const full = await openStore(home);
+  assert.equal(full.state.tasks[0].status, "Done");
+  await full.close();
+  // With room again, the next start saves the index.
+  db.exec("DROP TRIGGER full");
+  await (await openStore(home)).close();
+  const saved = db.prepare("SELECT count(*) AS n FROM embeddings").get();
+  assert.ok(Number(saved?.n) > 0);
 });

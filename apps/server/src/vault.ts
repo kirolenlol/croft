@@ -41,10 +41,11 @@ export function vault(home: string, env: NodeJS.ProcessEnv) {
     : readFileSync(keyfile);
   if (master.length !== 32)
     throw new Error("CROFT_MASTER_KEY must encode 32 bytes");
-  // As typed, and in the usual form without its padding.
+  // As typed, and in both usual forms without padding.
   const own = [
     env.CROFT_MASTER_KEY?.trim(),
     master.toString("base64").slice(0, 43),
+    master.toString("base64url"),
   ];
   const path = (id: string) => join(home, id + ".enc");
   function write(id: string, secret: string) {

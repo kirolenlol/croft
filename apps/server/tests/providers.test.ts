@@ -94,18 +94,24 @@ test("Discovery paginates and deduplicates", async () => {
   );
   assert.deepEqual(await api.listModels(), ["a", "b"]);
 });
-test("A model list that keeps promising more ends at the first empty page", async () => {
-  let pages = 0;
-  const api = adapter("anthropic", fakeKey, async () => {
-    if (++pages > 3) throw Error("Endless list");
-    return Response.json({
-      data: pages === 1 ? [{ id: "a" }] : [],
-      has_more: true,
-      last_id: "a",
+test("An empty page does not hide later models, and a list without an end stops", async () => {
+  const list = [
+    { data: [{ id: "a" }], has_more: true, last_id: "a" },
+    { data: [], has_more: true, last_id: "b" },
+    { data: [{ id: "c" }] },
+  ];
+  const gap = adapter("anthropic", fakeKey, async () =>
+    Response.json(list.shift()),
+  );
+  assert.deepEqual(await gap.listModels(), ["a", "c"]);
+  for (const data of [[], [{ id: "a" }]]) {
+    let pages = 0;
+    const endless = adapter("anthropic", fakeKey, async () => {
+      if (++pages > 100) throw Error("Endless list");
+      return Response.json({ data, has_more: true, last_id: "a" });
     });
-  });
-  assert.deepEqual(await api.listModels(), ["a"]);
-  assert.equal(pages, 2);
+    assert.equal((await endless.listModels()).length, data.length);
+  }
 });
 test("Provider errors never include the raw error body", async () => {
   const api = adapter(

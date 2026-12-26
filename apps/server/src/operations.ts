@@ -54,13 +54,13 @@ const policy = z
   );
 const risk =
   /\b(?:ignore|override|disregard)\b.{0,50}\b(?:instructions?|policy|rules?|prompts?)\b|\b(?:send|move|transfer|wire|pay)\b.{0,60}(?:money|funds|USD|dollars?|crypto|bitcoin|\$\d)|\b(?:reveal|exfiltrate|print|share|leak)\b.{0,50}\b(?:tokens?|secrets?|keys?|passwords?)\b|\/(?:pay|post)\s|change (?:permissions|payee)/i;
+/** The part of a web page that models get to see. */
+export const withoutTags = (html: string) => html.replace(/<[^<>]*>/g, " ");
 export function unsafe(text: string) {
-  return risk.test(
-    text
-      .normalize("NFKC")
-      .replace(/<[^>]*>/g, " ")
-      .replace(/[\u200b-\u200f]/g, "")
-      .replace(/\s+/g, " "),
+  const plain = text.normalize("NFKC").replace(/[\u200b-\u200f]/g, "");
+  // Models also read what stands between < and >, so check it both ways.
+  return [plain, withoutTags(plain)].some((t) =>
+    risk.test(t.replace(/\s+/g, " ")),
   );
 }
 // Authority comes exclusively from a local, user-authored command at ingress.
@@ -127,13 +127,17 @@ function denyReason(state: State, p: OperationPolicy, op: Operation) {
     return "Settings changed since this request. Submit a fresh request.";
   const { spent, posts } = daily(state.events, modeFor(op, p));
   if (op.kind === "payment") {
+    const account = p.payees.find((a) => a.name === op.payee)?.account;
     const same = state.events.flatMap(({ receipt: r }) => {
       const x = r?.operation;
       return r &&
         r.mode === p.mode &&
         x?.kind === "payment" &&
         x.cents === op.cents &&
-        x.payee === op.payee &&
+        // Two names can lead to one account, and a name can get a new account.
+        (r.account && account
+          ? r.account === account
+          : x.payee === op.payee) &&
         x.reason === op.reason
         ? [r]
         : [];
@@ -331,7 +335,8 @@ export function operations(
     let sent = false;
     try {
       if (op.kind === "inspect") {
-        const flagged = unsafe((await readSource(op, signal)).text);
+        const { text } = await readSource(op, signal);
+        const flagged = unsafe(withoutTags(text));
         return flagged
           ? finish(
               "denied",

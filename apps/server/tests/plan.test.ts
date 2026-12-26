@@ -214,3 +214,48 @@ test("A sign-in tool that ignores the request to stop is ended after five second
   t.mock.timers.tick(5000);
   assert.deepEqual(signals, ["SIGTERM", "SIGKILL"]);
 });
+test("Only the newest ChatGPT sign-in stays open, and a cancelled one never starts", async (t) => {
+  const open = new Set<number>(),
+    answers: (() => void)[] = [];
+  let count = 0;
+  const plan = subscription(temp(t), () => {
+    const id = count++;
+    open.add(id);
+    let stop = () => {};
+    const closed = new Promise<void>((done) => {
+      stop = () => {
+        open.delete(id);
+        done();
+      };
+    });
+    return {
+      closed,
+      stop,
+      notify() {},
+      listen() {},
+      async call(method) {
+        if (method !== "account/login/start") return {};
+        await new Promise<void>((done) => answers.push(done));
+        return { authUrl: "https://auth.openai.com/" + id };
+      },
+    };
+  });
+  t.after(() => plan.close());
+  const asked = async (n: number) => {
+    while (answers.length < n) await new Promise((r) => setTimeout(r, 1));
+  };
+  const older = assert.rejects(plan.start()),
+    newer = plan.start();
+  await asked(2);
+  answers[1]();
+  assert.match((await newer).url, /1$/);
+  answers[0]();
+  await older;
+  assert.deepEqual([...open], [1]);
+  const cancelled = assert.rejects(plan.start());
+  await asked(3);
+  plan.cancel();
+  answers[2]();
+  await cancelled;
+  assert.equal(open.size, 0);
+});

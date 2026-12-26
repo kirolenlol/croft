@@ -223,7 +223,8 @@ export function adapter(
         });
       const models: string[] = [];
       let route = "/models";
-      while (route) {
+      // Some lists promise more pages forever.
+      for (let page = 0; route && page < 50; page++) {
         const result = z
           .object({
             data: z.array(
@@ -240,10 +241,7 @@ export function adapter(
         );
         if (!messages) break;
         route =
-          result.has_more &&
-          result.last_id &&
-          result.data.length &&
-          models.length < 5000
+          result.has_more && result.last_id && models.length < 5000
             ? "/models?after_id=" + encodeURIComponent(result.last_id)
             : "";
       }

@@ -144,7 +144,9 @@ test("Copilot sign-in uses secure storage, keeps one account, explains a refusal
     supportsInference: true,
   });
   let saved: ReturnType<typeof account>[] = [],
-    end: object = {};
+    end: object = {},
+    waitForCode: Promise<void> | undefined,
+    waitForList: Promise<void> | undefined;
   const modes: string[] = [],
     sessions: object[] = [],
     updates: object[] = [];
@@ -176,7 +178,10 @@ test("Copilot sign-in uses secure storage, keeps one account, explains a refusal
     }
     rpc = {
       account: {
-        list: async () => [...saved],
+        list: async () => {
+          await waitForList;
+          return [...saved];
+        },
         logout: async ({ accountId }: { accountId: string }) => {
           saved = saved.filter((a) => a.accountId !== accountId);
         },
@@ -184,12 +189,14 @@ test("Copilot sign-in uses secure storage, keeps one account, explains a refusal
           steps: 0,
           begin: async () => ({ flowId: "flow" }),
           async advance() {
-            if (!this.steps++)
+            if (!this.steps++) {
+              await waitForCode;
               return {
                 kind: "device-code",
                 userCode: "TEST-1234",
                 verificationUri: "https://github.com/login/device",
               };
+            }
             if ("account" in end) saved.push(end.account as (typeof saved)[0]);
             return end;
           },
@@ -239,6 +246,29 @@ test("Copilot sign-in uses secure storage, keeps one account, explains a refusal
   while ((await town.status()).pending)
     await new Promise((r) => setTimeout(r, 5));
   assert.deepEqual(saved, [account("third")]);
+  const soon = () => new Promise((r) => setTimeout(r, 20));
+  let release = () => {};
+  // A replaced sign-in gets its code late. It must not wait for GitHub again.
+  waitForCode = new Promise((done) => (release = done));
+  const late = assert.rejects(town.start(), /Could not sign in/);
+  await soon();
+  waitForCode = undefined;
+  await signIn({ kind: "completed", account: account("fourth") });
+  await late;
+  release();
+  await soon();
+  assert.equal((await town.status()).pending, false);
+  // Cancelled while the older accounts are being removed.
+  waitForList = new Promise((done) => (release = done));
+  end = { kind: "completed", account: account("fifth") };
+  await town.start();
+  await soon();
+  town.cancel();
+  waitForList = undefined;
+  release();
+  await soon();
+  assert.equal((await town.status()).connected, false);
+  await signIn({ kind: "completed", account: account("third") });
   await town.adapter.chat({
     model: "fixture-model",
     system: "s",
@@ -436,6 +466,13 @@ test("The secret filter covers the key that opens the vault", (t) => {
     const keys = vault(temp(t), { CROFT_MASTER_KEY: typed });
     assert.ok(keys.containsSecret("Save this: " + typed));
   }
+  // Typed in one form and shared in another.
+  const padded = Buffer.alloc(32, 255).toString("base64url") + "=";
+  assert.ok(
+    vault(temp(t), { CROFT_MASTER_KEY: padded }).containsSecret(
+      "Save this: " + padded.slice(0, -1),
+    ),
+  );
   const home = temp(t),
     keys = vault(home, {}),
     own = readFileSync(join(home, "master.key")).toString("base64");

@@ -187,6 +187,7 @@ export function copilot(home: string): Account {
             }
             if (!stop.signal.aborted) {
               await keepOnly(client, end.account.accountId);
+              stop.signal.throwIfAborted();
               writeFileSync(binding, end.account.accountId, { mode: 0o600 });
               login = undefined;
             }

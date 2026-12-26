@@ -298,3 +298,37 @@ test("A post date that does not exist is refused instead of moving to another da
     Date.UTC(2028, 1, 29, 10),
   );
 });
+test("An unresolved payment is recognised by its account, whatever the payee is called", async (t) => {
+  let sent = 0;
+  const { app, loop, store } = await build(
+    temp(t),
+    { STRIPE_SECRET_KEY: "rk_live_fixtureonly" },
+    async () => {
+      sent++;
+      return new Response("error", { status: 503 });
+    },
+  );
+  t.after(() => app.close());
+  const configure = (studio: string) =>
+    loop.actions.configure({
+      ...policy,
+      payees: [
+        { name: "studio", account: studio },
+        { name: "vendor", account: "acct_1234" },
+      ],
+      publish: false,
+      mode: "live",
+    });
+  const pay = async (title: string) => {
+    await loop.enqueue("town", title);
+    await loop.tick();
+    return store.state.tasks[0].result!;
+  };
+  await configure("acct_1234");
+  assert.match(await pay("/pay studio 0.50 rent"), /Outcome unknown/);
+  assert.match(await pay("/pay vendor 0.50 rent"), /Check Stripe/);
+  assert.equal(sent, 1);
+  await configure("acct_5678");
+  assert.match(await pay("/pay studio 0.50 rent"), /Outcome unknown/);
+  assert.equal(sent, 2);
+});

@@ -85,8 +85,12 @@ async function build(
     write(events);
     const tasks = new Map<string, Task>();
     for (const event of events) {
-      const entry = JSON.parse(event) as Entry;
-      if (entry.task) tasks.set(entry.task.id, entry.task);
+      const { task } = JSON.parse(event) as Entry;
+      if (!task) continue;
+      // Any other type could keep a cancelled request alive after a restore.
+      if (typeof task.id !== "string")
+        throw Error("This town has a damaged task record.");
+      tasks.set(task.id, task);
     }
     const input = workspace(source),
       output = workspace(target);

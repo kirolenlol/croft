@@ -121,30 +121,38 @@ export async function openStore(home: string) {
         JSON.parse(String(r.weights)) as Embedding,
       ]),
   );
+  const unsaved: [number, Embedding][] = [];
   function remember(event: Entry, eventId: number) {
     const doc = documentFor(event);
     if (!doc) return;
     const cached = saved.get(eventId),
       weights = cached ?? vector(doc.request + " " + doc.answer);
     index(state, doc, weights);
-    if (!cached)
-      try {
-        addWeights.run(eventId, JSON.stringify(weights));
-      } catch {
-        console.error("Memory index will rebuild on restart");
-      }
+    if (!cached) unsaved.push([eventId, weights]);
   }
-  // In one transaction, because a restored town saves its whole memory index here.
-  transaction(db, () => {
-    for (const row of db
-      .prepare("SELECT id, event FROM journal ORDER BY id")
-      .all()) {
-      const event = displayEntry(JSON.parse(String(row.event)) as Entry);
-      apply(event);
-      remember(event, Number(row.id));
+  // In one transaction, because a restored town saves its whole memory index at once.
+  // A town must still open when this fails, so it stays apart from the replay.
+  function saveIndex() {
+    const rows = unsaved.splice(0);
+    if (!rows.length) return;
+    try {
+      transaction(db, () => {
+        for (const [id, weights] of rows)
+          addWeights.run(id, JSON.stringify(weights));
+      });
+    } catch {
+      console.error("Memory index will rebuild on restart");
     }
-  });
+  }
+  for (const row of db
+    .prepare("SELECT id, event FROM journal ORDER BY id")
+    .all()) {
+    const event = displayEntry(JSON.parse(String(row.event)) as Entry);
+    apply(event);
+    remember(event, Number(row.id));
+  }
   saved.clear();
+  saveIndex();
   const listeners = new Set<(events: Entry[]) => void>();
   let tail = Promise.resolve();
   function append(...entries: Entry[]) {
@@ -159,6 +167,7 @@ export async function openStore(home: string) {
         ),
       );
       for (const [i, e] of entries.entries()) remember(e, ids[i]);
+      saveIndex();
       entries.forEach(apply);
       listeners.forEach((f) => f(entries));
     });
