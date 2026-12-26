@@ -240,7 +240,10 @@ export function adapter(
         );
         if (!messages) break;
         route =
-          result.has_more && result.last_id && models.length < 5000
+          result.has_more &&
+          result.last_id &&
+          result.data.length &&
+          models.length < 5000
             ? "/models?after_id=" + encodeURIComponent(result.last_id)
             : "";
       }

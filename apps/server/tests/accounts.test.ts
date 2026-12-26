@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   defaults,
@@ -231,6 +231,14 @@ test("Copilot sign-in uses secure storage, keeps one account, explains a refusal
     assert.deepEqual(status.models, ["fixture-model"]);
     assert.deepEqual(saved, [account(login)]);
   }
+  // Two tabs can ask for a code at the same moment. Only the newest one counts.
+  end = { kind: "completed", account: account("third") };
+  const [older, newer] = await Promise.allSettled([town.start(), town.start()]);
+  assert.equal(older.status, "rejected");
+  assert.equal(newer.status, "fulfilled");
+  while ((await town.status()).pending)
+    await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(saved, [account("third")]);
   await town.adapter.chat({
     model: "fixture-model",
     system: "s",
@@ -418,4 +426,19 @@ test("A catalog echoing the new provider key cannot expose or save that key", as
   assert.ok(!result.body.includes(fakeKey));
   assert.ok(!JSON.stringify(store.state).includes(fakeKey));
   assert.equal(vault(home, {}).get("openai"), "");
+});
+test("The secret filter covers the key that opens the vault", (t) => {
+  const master = randomBytes(32);
+  for (const typed of [
+    master.toString("base64"),
+    master.toString("base64url"),
+  ]) {
+    const keys = vault(temp(t), { CROFT_MASTER_KEY: typed });
+    assert.ok(keys.containsSecret("Save this: " + typed));
+  }
+  const home = temp(t),
+    keys = vault(home, {}),
+    own = readFileSync(join(home, "master.key")).toString("base64");
+  assert.ok(keys.containsSecret("Save this: " + own));
+  assert.equal(keys.containsSecret("Save this: my shopping list"), false);
 });

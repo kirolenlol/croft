@@ -67,7 +67,8 @@ export function copilot(home: string): Account {
   const selected = () =>
     existsSync(binding) ? readFileSync(binding, "utf8") : "";
   const failure = () => unavailable("GitHub Copilot");
-  let login: { code: string; url: string; stop: () => void } | undefined;
+  let login: { code: string; url: string } | undefined;
+  let signingIn: AbortController | undefined;
   let failed = "";
   const active = new Set<AbortController>();
   async function withClient<T>(
@@ -147,14 +148,14 @@ export function copilot(home: string): Account {
         await client.rpc.account.logout({ accountId: a.accountId });
   }
   function cancel() {
-    login?.stop();
-    login = undefined;
+    signingIn?.abort();
+    signingIn = login = undefined;
     failed = "";
   }
   return {
     async start() {
       cancel();
-      const stop = new AbortController();
+      const stop = (signingIn = new AbortController());
       let problem =
         "The GitHub code expired, was declined or the connection dropped. Sign in again for a new code.";
       return new Promise((resolve, reject) => {
@@ -171,9 +172,10 @@ export function copilot(home: string): Account {
               new URL(step.verificationUri).origin !== "https://github.com"
             )
               throw failure();
-            const info = { url: step.verificationUri, code: step.userCode };
-            login = { ...info, stop: () => stop.abort() };
-            resolve(info);
+            // A newer sign-in may have replaced this one while GitHub answered.
+            stop.signal.throwIfAborted();
+            login = { url: step.verificationUri, code: step.userCode };
+            resolve(login);
             const end = await auth.advance(flow);
             if (end.kind !== "completed") {
               if (end.kind === "plaintext-consent-required")

@@ -94,6 +94,19 @@ test("Discovery paginates and deduplicates", async () => {
   );
   assert.deepEqual(await api.listModels(), ["a", "b"]);
 });
+test("A model list that keeps promising more ends at the first empty page", async () => {
+  let pages = 0;
+  const api = adapter("anthropic", fakeKey, async () => {
+    if (++pages > 3) throw Error("Endless list");
+    return Response.json({
+      data: pages === 1 ? [{ id: "a" }] : [],
+      has_more: true,
+      last_id: "a",
+    });
+  });
+  assert.deepEqual(await api.listModels(), ["a"]);
+  assert.equal(pages, 2);
+});
 test("Provider errors never include the raw error body", async () => {
   const api = adapter(
     "openai",

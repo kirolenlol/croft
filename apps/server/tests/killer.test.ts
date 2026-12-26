@@ -545,3 +545,21 @@ test("Concurrent resolves create one follow-up; held tasks at the ceiling need a
   assert.equal(task.blocked, "restart");
   assert.match(task.human!.need, /6-step limit/);
 });
+test("A private chat with the Task Killer never moves to the Mayor", async (t) => {
+  const ctx = await town(t, fail, ["mayor", "postmaster"]);
+  const id = await ctx.loop.enqueue("postmaster", "Something private");
+  await ctx.loop.tick();
+  const task = ctx.find(id);
+  assert.equal(task.status, "Needs Human");
+  assert.equal(task.human?.resumeOwner, "postmaster");
+  // Towns saved before this fix can still name the Mayor.
+  await ctx.store.append({
+    at: Date.now(),
+    kind: "human",
+    actor: "postmaster",
+    text: "",
+    task: { ...task, human: { ...task.human!, resumeOwner: "mayor" } },
+  });
+  await ctx.loop.resolve(id, "", false);
+  assert.equal(ctx.find(id).owner, "postmaster");
+});

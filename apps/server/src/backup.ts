@@ -10,7 +10,7 @@ import {
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { initialPolicy, type Entry, type Task } from "@croft/shared";
-import { openDatabase, schemaVersion, transaction } from "./database";
+import { openDatabase, schema, schemaVersion, transaction } from "./database";
 import { workspace } from "./workspace";
 
 /** Present while a backup or restore is being written. openStore refuses such a home. */
@@ -58,23 +58,34 @@ async function build(
   target: string,
   restore: boolean,
 ) {
+  // Only the journal text is copied, into a new database. Anything else added to a
+  // backup, such as a trigger that drops the safety resets, stays behind.
   const db = openDatabase(filename);
-  const out = join(target, "croft.sqlite");
+  let events: string[];
   try {
     if (schemaVersion(db) > 1)
       throw Error("This town requires a newer Croft release.");
-    db.prepare("VACUUM INTO ?").run(resolve(out));
+    if (db.prepare("PRAGMA integrity_check").get()?.integrity_check !== "ok")
+      throw Error("Database failed integrity checks.");
+    events = db
+      .prepare("SELECT event FROM journal ORDER BY id")
+      .all()
+      .map((row) => String(row.event));
   } finally {
     db.close();
   }
-  const copy = openDatabase(out);
+  const copy = openDatabase(join(target, "croft.sqlite"));
   try {
-    if (copy.prepare("PRAGMA integrity_check").get()?.integrity_check !== "ok")
-      throw Error("Database failed integrity checks.");
-    const rows = copy.prepare("SELECT event FROM journal ORDER BY id").all();
+    copy.exec(schema + "PRAGMA user_version=1;");
+    const add = copy.prepare("INSERT INTO journal(event) VALUES (?)");
+    const write = (rows: string[]) =>
+      transaction(copy, () => {
+        for (const event of rows) add.run(event);
+      });
+    write(events);
     const tasks = new Map<string, Task>();
-    for (const row of rows) {
-      const entry = JSON.parse(String(row.event)) as Entry;
+    for (const event of events) {
+      const entry = JSON.parse(event) as Entry;
       if (entry.task) tasks.set(entry.task.id, entry.task);
     }
     const input = workspace(source),
@@ -82,11 +93,7 @@ async function build(
     for (const task of tasks.values()) {
       if (task.file)
         for (const file of task.artifacts ?? [task.file])
-          output.write(
-            task.id,
-            file,
-            input.read(task.id, file).toString("utf8"),
-          );
+          output.write(task.id, file, input.read(task.id, file));
     }
     if (restore) {
       const at = Date.now();
@@ -130,10 +137,7 @@ async function build(
           });
         }
       }
-      const add = copy.prepare("INSERT INTO journal(event) VALUES (?)");
-      transaction(copy, () => {
-        for (const e of entries) add.run(JSON.stringify(e));
-      });
+      write(entries.map((e) => JSON.stringify(e)));
     } else
       writeFileSync(
         join(target, "croft-backup-v1"),

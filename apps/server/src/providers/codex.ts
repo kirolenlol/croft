@@ -137,6 +137,8 @@ export function rpcConnection(
   const stop = () => {
     child.stdin.end();
     child.kill();
+    // macOS and Linux let a stuck process ignore that, and Pause waits for it to end.
+    setTimeout(() => child.kill("SIGKILL"), 5000).unref();
   };
   child.stdin.on("error", () => child.kill());
   const closed = new Promise<void>((done) => {

@@ -41,6 +41,11 @@ export function vault(home: string, env: NodeJS.ProcessEnv) {
     : readFileSync(keyfile);
   if (master.length !== 32)
     throw new Error("CROFT_MASTER_KEY must encode 32 bytes");
+  // As typed, and in the usual form without its padding.
+  const own = [
+    env.CROFT_MASTER_KEY?.trim(),
+    master.toString("base64").slice(0, 43),
+  ];
   const path = (id: string) => join(home, id + ".enc");
   function write(id: string, secret: string) {
     const nonce = randomBytes(12),
@@ -75,7 +80,7 @@ export function vault(home: string, env: NodeJS.ProcessEnv) {
         const key = get(p);
         return !!key && value.includes(key);
       }) ||
-      secrets.some((key) => !!key && value.includes(key)) ||
+      [...secrets, ...own].some((key) => !!key && value.includes(key)) ||
       /\b(?:rk|sk)_(?:live|test)_[a-zA-Z0-9]+|discord\.com\/api\/webhooks\//i.test(
         value,
       ) ||

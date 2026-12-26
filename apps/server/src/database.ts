@@ -17,6 +17,12 @@ export function openDatabase(path: string): DatabaseSync {
     process.emitWarning = warn;
   }
 }
+/** Everything a town's database may contain. */
+export const schema = `
+ CREATE TABLE IF NOT EXISTS journal(id INTEGER PRIMARY KEY AUTOINCREMENT,event TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS embeddings(eventId INTEGER PRIMARY KEY, weights TEXT NOT NULL);
+ CREATE TRIGGER IF NOT EXISTS no_update BEFORE UPDATE ON journal BEGIN SELECT RAISE(ABORT,'immutable'); END;
+ CREATE TRIGGER IF NOT EXISTS no_delete BEFORE DELETE ON journal BEGIN SELECT RAISE(ABORT,'immutable'); END;`;
 export function schemaVersion(db: DatabaseSync) {
   return Number(db.prepare("PRAGMA user_version").get()?.user_version);
 }

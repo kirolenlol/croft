@@ -1,5 +1,5 @@
 import { documentFor, index, vector, type Embedding } from "./memory";
-import { openDatabase, schemaVersion, transaction } from "./database";
+import { openDatabase, schema, schemaVersion, transaction } from "./database";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { defaults, seed, type Entry, type State } from "@croft/shared";
@@ -47,17 +47,18 @@ export async function openStore(home: string) {
     throw new Error(
       "This folder holds an unfinished backup or restore. Delete it and restore again.",
     );
+  // Opening it directly would skip the safety resets and change the backup.
+  if (existsSync(join(home, "croft-backup-v1")))
+    throw new Error(
+      "This folder is a backup. Restore it into a new folder and open that one.",
+    );
   const db = openDatabase(join(home, "croft.sqlite"));
   const version = schemaVersion(db);
   if (version > 1) {
     db.close();
     throw new Error("This town requires a newer Croft release.");
   }
-  db.exec(`
- CREATE TABLE IF NOT EXISTS journal(id INTEGER PRIMARY KEY AUTOINCREMENT,event TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS embeddings(eventId INTEGER PRIMARY KEY, weights TEXT NOT NULL);
- CREATE TRIGGER IF NOT EXISTS no_update BEFORE UPDATE ON journal BEGIN SELECT RAISE(ABORT,'immutable'); END;
- CREATE TRIGGER IF NOT EXISTS no_delete BEFORE DELETE ON journal BEGIN SELECT RAISE(ABORT,'immutable'); END;`);
+  db.exec(schema);
   if (version === 0) db.exec("PRAGMA user_version=1");
   const addEvent = db.prepare("INSERT INTO journal(event) VALUES (?)"),
     addWeights = db.prepare(
@@ -133,13 +134,16 @@ export async function openStore(home: string) {
         console.error("Memory index will rebuild on restart");
       }
   }
-  for (const row of db
-    .prepare("SELECT id, event FROM journal ORDER BY id")
-    .all()) {
-    const event = displayEntry(JSON.parse(String(row.event)) as Entry);
-    apply(event);
-    remember(event, Number(row.id));
-  }
+  // In one transaction, because a restored town saves its whole memory index here.
+  transaction(db, () => {
+    for (const row of db
+      .prepare("SELECT id, event FROM journal ORDER BY id")
+      .all()) {
+      const event = displayEntry(JSON.parse(String(row.event)) as Entry);
+      apply(event);
+      remember(event, Number(row.id));
+    }
+  });
   saved.clear();
   const listeners = new Set<(events: Entry[]) => void>();
   let tail = Promise.resolve();

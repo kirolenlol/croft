@@ -257,3 +257,44 @@ test(
     assert.equal(daily(store.state.events, "live").spent, 25);
   },
 );
+test("A payment with an unknown outcome is not sent again until the user changes it", async (t) => {
+  let sent = 0;
+  const { app, loop, store } = await build(
+    temp(t),
+    { STRIPE_SECRET_KEY: "rk_live_fixtureonly" },
+    async () => {
+      sent++;
+      return new Response("error", { status: 503 });
+    },
+  );
+  t.after(() => app.close());
+  await loop.actions.configure({ ...policy, publish: false, mode: "live" });
+  const pay = async (title: string) => {
+    await loop.enqueue("town", title);
+    await loop.tick();
+    return store.state.tasks[0].result!;
+  };
+  assert.match(await pay("/pay studio 0.50 rent"), /Outcome unknown/);
+  // Long after the window that catches double clicks.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 3600000 });
+  assert.match(await pay("/pay studio 0.50 rent"), /Check Stripe/);
+  assert.equal(sent, 1);
+  assert.match(await pay("/pay studio 0.50 rent retry"), /Outcome unknown/);
+  assert.equal(sent, 2);
+});
+test("A post date that does not exist is refused instead of moving to another day", async (t) => {
+  const { app, loop, store } = await build(temp(t));
+  t.after(() => app.close());
+  await loop.actions.configure(policy);
+  for (const date of ["2027-02-29T10:00Z", "2027-04-31T10:00Z"])
+    await assert.rejects(
+      loop.enqueue("town", "/post update " + date),
+      /does not exist/,
+    );
+  await loop.enqueue("town", "/post update 2028-02-29T10:00Z");
+  const { operation } = store.state.tasks[0];
+  assert.equal(
+    operation?.kind === "post" && operation.due,
+    Date.UTC(2028, 1, 29, 10),
+  );
+});

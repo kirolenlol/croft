@@ -1,7 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
 import { defaults, totals, sample } from "@croft/shared";
-import { subscription, type Connection } from "../src/providers/codex";
+import {
+  PlanError,
+  rpcConnection,
+  subscription,
+  type Connection,
+} from "../src/providers/codex";
 import { file, route, setup, temp } from "./helpers";
 type Turn = (next: (method: string, payload: unknown) => void) => void;
 function fakePlan(turn?: Turn) {
@@ -187,4 +194,23 @@ test("A ChatGPT turn that never ends stops with its own message", async (t) => {
   await new Promise((done) => setImmediate(done));
   t.mock.timers.tick(replyMs);
   await outcome;
+});
+test("A sign-in tool that ignores the request to stop is ended after five seconds", (t) => {
+  const signals: string[] = [];
+  const child = Object.assign(new EventEmitter(), {
+    stdin: new PassThrough(),
+    stdout: new PassThrough(),
+    exitCode: null,
+    killed: false,
+    kill: (signal = "SIGTERM") => signals.push(signal) > 0,
+  });
+  const rpc = rpcConnection(
+    child as unknown as Parameters<typeof rpcConnection>[0],
+    () => new PlanError("Stopped"),
+  );
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  rpc.stop();
+  assert.deepEqual(signals, ["SIGTERM"]);
+  t.mock.timers.tick(5000);
+  assert.deepEqual(signals, ["SIGTERM", "SIGKILL"]);
 });

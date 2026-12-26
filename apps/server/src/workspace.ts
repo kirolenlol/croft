@@ -22,7 +22,7 @@ export function workspace(home: string) {
     return join(directory(id), name);
   }
   return {
-    write(id: string, name: string, contents: string) {
+    write(id: string, name: string, contents: string | Uint8Array) {
       writeFileSync(path(id, name), contents, { flag: "wx", mode: 0o600 });
     },
     read(id: string, name: string) {

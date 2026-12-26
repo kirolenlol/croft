@@ -17,7 +17,7 @@ Every other open item can follow after launch, because it covers an optional fea
 | Clean frozen install | Pass | Fresh `git clone` of the release commit, `pnpm install --frozen-lockfile` |
 | Typecheck, lint | Pass | `pnpm typecheck`, `pnpm lint` |
 | Production build | Pass | `pnpm build` (one chunk-size warning, no errors) |
-| Tests | Pass | `pnpm test`: 127 tests. One local Windows run had three test files fail to load. That did not repeat in the next three runs and matches the known Windows SQLite file-handle behaviour noted in `tests/run.ts`. |
+| Tests | Pass | `pnpm test`: 137 tests. One local Windows run had three test files fail to load. That did not repeat in the next three runs and matches the known Windows SQLite file-handle behaviour noted in `tests/run.ts`. |
 | Chrome UI test | Fixed | `pnpm test:ui` failed about one run in four because it filled the Model ID field before the provider switched it from a select to an input. The test now waits for the input (6/6 local passes). On GPU-less Linux CI the 3D town redrew every frame in software and starved the page. The town now honours the system "reduce motion" setting (on-demand redraws about five times a second), and CI runs the test with it on, ANGLE SwiftShader WebGL and a longer step timeout. Passes on GitHub Actions at commit 0de9cf9. |
 | Production dependency audit | Pass | `pnpm audit --prod --audit-level high` and the full `pnpm audit --audit-level high` report no known vulnerabilities |
 | Work delivered as a file | Fixed | Asked for a small script, the Mayor often pasted it into the chat, so there was nothing to download. Measured with real replies, 53 of 90 file requests reached a coder: 15 to 17 of 18 with GPT-6.3 Astra and Copilot, 5 to 10 of 18 with smaller ChatGPT models. With clearer instructions it was 60 of 60, and all 40 questions were still answered in chat. Regression test added. |
@@ -47,10 +47,11 @@ Every other open item can follow after launch, because it covers an optional fea
 | Gate | Status | Evidence |
 |---|---|---|
 | Backup contents and refusal | Pass | Smoke tested on generated towns (25 to 145 journal rows, workspace files, Needs Human, payment and publishing tasks, decoy secret files). Backups held only the database, its marker and recorded files. No `.env`, vault, master key or CLI sessions. Existing destinations were refused. |
-| Restore resets | Pass | Restored towns start paused, Notion disconnected, banking in sandbox with publishing off, and pending external requests cancelled. This holds even for a deliberately tampered backup. |
+| Restore resets | Pass | Restored towns start paused, Notion disconnected, banking in sandbox with publishing off, and pending external requests cancelled. This holds even for a deliberately tampered backup: a restore copies only the journal text into a new database. Before this was fixed, a trigger added to a backup could drop the resets. |
 | Failed restore | Fixed | A restore that failed while copying files left a complete journal with **none** of the safety resets, which Croft would open normally (live banking and publishing if the source had them). Backups and restores now write a `croft-incomplete` marker first and remove it last. On failure everything else is deleted before the marker, and Croft refuses to open a folder that still has one. Regression test added. |
 | Schema versions | Fixed | Startup already upgraded unversioned databases and refused newer ones. Backup and restore now refuse a newer schema too, instead of writing old-format rows into it. |
 | Note | Accepted | The backup marker shows a backup completed. It does not prove the backup is untampered, as release.md says. |
+| Files and folders | Fixed | A backup rewrote files that were not saved as UTF-8. It now copies them byte for byte. Croft also refuses to open a backup folder as a town, which would have skipped the resets. |
 | Realistic towns | Open | Repeat the smoke test on a copy of a real long-running town. |
 
 ## 5. Accounts, phone and external services
@@ -71,8 +72,9 @@ These are **Open**, except that real work and cancelling have passed with a Chat
 | Reporting contact | Ready at publish | `SECURITY.md` now directs reports to GitHub private vulnerability reporting on kirolenlol/croft. GitHub only offers it on public repositories (the API returns 404 while croft is private), so release.md makes enabling it the first step after publishing. |
 | Commit author | Pass | All commits use the GitHub noreply address of the repository owner. |
 | Release notes | Ready | [CHANGELOG.md](../CHANGELOG.md) |
+| Second automated review | Fixed | GPT-6.3 Astra read the server code in five parts and reported 31 possible problems. Each was checked by hand against the code. 13 were real, 12 of them are covered by a regression test that failed before the fix, and none let another website or person into Croft. The most serious: a private chat with the Task Killer could resume with the Mayor's model, a payment with an unknown outcome could be sent again, and text the Security Auditor refused was shown to later models as the user's own. The rest cannot happen, are documented behaviour, or need the owner to damage their own files. |
 | Independent security review | Open, after launch | The automated reviews during development were not independent. Required before recommending unattended real-world actions. |
-| Long-duration test | Running | A 72-hour run with simulated outages, quota errors, restarts and a final restore started on 24 December 2026. |
+| Long-duration test | Running | A 72-hour run with simulated outages, quota errors, restarts and a final restore started on 24 December 2026, at commit dd0ea09. A one-minute run passes with the later changes to the task runner, storage and restore. |
 | Publish under MIT, verify CI | Open | The private repository kirolenlol/croft exists and both workflows pass at 0de9cf9. Make it public once the gates under **Before going public** pass. |
 
 ## Release notes

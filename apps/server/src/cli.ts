@@ -47,7 +47,8 @@ function add(home: string, name: RuntimeName, version: string) {
     );
     child.once("error", fail);
     child.once("close", (code) =>
-      code ? fail(Error("The download failed. Try again.")) : done(),
+      // A stopped download has no code at all.
+      code === 0 ? done() : fail(Error("The download failed. Try again.")),
     );
   });
 }

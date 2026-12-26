@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { sample, rules } from "@croft/shared";
 import { temp } from "./helpers";
 import { build } from "../src/app";
@@ -88,4 +88,45 @@ test("A failed write leaves no partial entries, and the journal stays append-onl
   assert.equal(count(), before);
   assert.throws(() => db.exec("DELETE FROM journal"), /immutable/);
   assert.throws(() => db.exec("UPDATE journal SET event='{}'"), /immutable/);
+});
+test("A backup that was tampered with cannot skip the safety resets", async (t) => {
+  const home = temp(t);
+  const a = await build(home);
+  await a.app.close();
+  for (const [name, trigger] of [
+    ["ignore", "BEFORE INSERT ON journal BEGIN SELECT RAISE(IGNORE); END"],
+    [
+      "undo",
+      'AFTER INSERT ON journal WHEN NEW.event LIKE \'%"paused":true%\' BEGIN INSERT INTO journal(event) VALUES (\'{"at":1,"kind":"control","actor":"user","text":"","paused":false}\'); END',
+    ],
+  ]) {
+    const save = join(home, name),
+      target = join(home, name + "-restored");
+    await snapshot(home, save, false);
+    const db = openDatabase(join(save, "croft.sqlite"));
+    db.exec("CREATE TRIGGER extra " + trigger);
+    db.close();
+    await snapshot(save, target, true);
+    const b = await build(target);
+    assert.equal(b.store.state.paused, true, name);
+    await b.loop.enqueue("town", "Hello");
+    assert.equal(b.store.state.tasks[0].title, "Hello", name);
+    await b.app.close();
+  }
+});
+test("A backup copies files byte for byte and cannot be opened as a town", async (t) => {
+  const home = temp(t),
+    save = join(home, "save"),
+    file = join("workspace", "sample", "hello.py");
+  const a = await build(home);
+  await a.loop.enqueue("town", sample);
+  await a.loop.tick();
+  await a.loop.tick();
+  await a.app.close();
+  // Saved by another program in an older encoding.
+  const bytes = Buffer.from([0x23, 0x20, 0x63, 0x61, 0x66, 0xe9, 0x0a]);
+  writeFileSync(join(home, file), bytes);
+  await snapshot(home, save, false);
+  assert.deepEqual(readFileSync(join(save, file)), bytes);
+  await assert.rejects(build(save), /backup/);
 });
