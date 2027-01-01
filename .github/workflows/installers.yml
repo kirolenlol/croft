@@ -15,7 +15,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Use a temporary data folder
         # Keep town data out of the runner's home directory so cleanup is complete.
         shell: bash
@@ -26,8 +26,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/Croft Source"
           cp -R . "$RUNNER_TEMP/Croft Source/"
           echo "CROFT_SRC=$RUNNER_TEMP/Croft Source" >> "$GITHUB_ENV"
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           # Documented minimum (docs/release.md: Node 22.13+).
           node-version: 22.13.0
